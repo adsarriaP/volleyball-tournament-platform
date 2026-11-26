@@ -11,9 +11,13 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { apiFetch, resolveTeamLogoUrl } from '../../../shared/api/httpClient';
+import {
+  apiFetch,
+  optimizeLogoImageFile,
+} from '../../../shared/api/httpClient';
 import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal';
 import { ListRowsSkeleton } from '../../../shared/components/LoadingUI';
+import { TeamLogoAvatar } from '../../../shared/components/TeamLogoAvatar';
 import { useToastStore } from '../../../shared/store/useToastStore';
 import {
   MatchSummary,
@@ -42,12 +46,33 @@ export const AdminTeamsPage: React.FC = () => {
     id: number;
     name: string;
     delegateName: string;
+    currentLogoUrl: string | null;
     logoFile: File | null;
   } | null>(null);
   const [teamToDelete, setTeamToDelete] = useState<{
     id: number;
     name: string;
   } | null>(null);
+
+  const logoPreviewUrl = useMemo(
+    () => (logoFile ? URL.createObjectURL(logoFile) : null),
+    [logoFile],
+  );
+  useEffect(() => {
+    return () => {
+      if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl);
+    };
+  }, [logoPreviewUrl]);
+
+  const editLogoPreviewUrl = useMemo(
+    () => (editingTeam?.logoFile ? URL.createObjectURL(editingTeam.logoFile) : null),
+    [editingTeam?.logoFile],
+  );
+  useEffect(() => {
+    return () => {
+      if (editLogoPreviewUrl) URL.revokeObjectURL(editLogoPreviewUrl);
+    };
+  }, [editLogoPreviewUrl]);
 
   const { data: tournaments = [] } = useQuery<TournamentWithMatches[]>({
     queryKey: ['tournaments-list'],
@@ -105,7 +130,7 @@ export const AdminTeamsPage: React.FC = () => {
   }, [teamsInTournament, teamName]);
 
   const createTeamMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       setErrorMsg(null);
       if (!selectedTournamentId) {
         throw new Error(
@@ -119,7 +144,8 @@ export const AdminTeamsPage: React.FC = () => {
       }
       formData.append('tournamentId', selectedTournamentId);
       if (logoFile) {
-        formData.append('logo', logoFile);
+        const optimized = await optimizeLogoImageFile(logoFile);
+        formData.append('logo', optimized);
       }
       return apiFetch('/teams', {
         method: 'POST',
@@ -136,7 +162,9 @@ export const AdminTeamsPage: React.FC = () => {
       void queryClient.invalidateQueries({
         queryKey: ['admin-teams-tournament', numericTournamentId],
       });
+      void queryClient.invalidateQueries({ queryKey: ['all-teams'] });
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -145,14 +173,15 @@ export const AdminTeamsPage: React.FC = () => {
   });
 
   const updateTeamMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!editingTeam) throw new Error('No hay equipo seleccionado.');
       setErrorMsg(null);
       const formData = new FormData();
       formData.append('name', editingTeam.name.trim());
       formData.append('delegateName', editingTeam.delegateName.trim());
       if (editingTeam.logoFile) {
-        formData.append('logo', editingTeam.logoFile);
+        const optimized = await optimizeLogoImageFile(editingTeam.logoFile);
+        formData.append('logo', optimized);
       }
       return apiFetch(`/teams/${editingTeam.id}`, {
         method: 'PATCH',
@@ -167,7 +196,9 @@ export const AdminTeamsPage: React.FC = () => {
       void queryClient.invalidateQueries({
         queryKey: ['admin-teams-tournament', numericTournamentId],
       });
+      void queryClient.invalidateQueries({ queryKey: ['all-teams'] });
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -352,27 +383,38 @@ export const AdminTeamsPage: React.FC = () => {
                 <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
                   Escudo / Icono (Opcional)
                 </label>
-                <label
-                  className={`flex items-center justify-between px-3 py-2.5 rounded-xl bg-zinc-950 border border-dashed border-zinc-700 text-xs text-zinc-300 ${
-                    !selectedTournamentId || isQuotaReached
-                      ? 'opacity-40 cursor-not-allowed'
-                      : 'hover:border-yellow-400 cursor-pointer'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1.5 truncate">
-                    <ImagePlus className="w-4 h-4 text-yellow-400 shrink-0" />
-                    {logoFile ? logoFile.name : 'Subir imagen de escudo...'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={!selectedTournamentId || isQuotaReached}
-                    onChange={(e) =>
-                      setLogoFile(e.target.files?.[0] ? e.target.files[0] : null)
-                    }
-                    className="hidden"
-                  />
-                </label>
+                <div className="flex items-center gap-3">
+                  {logoPreviewUrl && (
+                    <TeamLogoAvatar
+                      logoUrl={logoPreviewUrl}
+                      name={teamName || 'EQ'}
+                      className="w-11 h-11 text-xs"
+                    />
+                  )}
+                  <label
+                    className={`flex-1 flex items-center justify-between px-3 py-2.5 rounded-xl bg-zinc-950 border border-dashed border-zinc-700 text-xs text-zinc-300 ${
+                      !selectedTournamentId || isQuotaReached
+                        ? 'opacity-40 cursor-not-allowed'
+                        : 'hover:border-yellow-400 cursor-pointer'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <ImagePlus className="w-4 h-4 text-yellow-400 shrink-0" />
+                      {logoFile ? logoFile.name : 'Subir imagen de escudo...'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={!selectedTournamentId || isQuotaReached}
+                      onChange={(e) =>
+                        setLogoFile(
+                          e.target.files?.[0] ? e.target.files[0] : null,
+                        )
+                      }
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               <button
@@ -433,24 +475,17 @@ export const AdminTeamsPage: React.FC = () => {
             ) : (
               <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
                 {filteredTeams.map((t) => {
-                  const logo = resolveTeamLogoUrl(t.logoUrl);
                   return (
                     <div
                       key={t.id}
                       className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-zinc-950 border border-zinc-800 hover:border-zinc-700 transition"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden text-xs font-black text-yellow-400 shrink-0">
-                          {logo ? (
-                            <img
-                              src={logo}
-                              alt={t.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            t.name.slice(0, 2).toUpperCase()
-                          )}
-                        </div>
+                        <TeamLogoAvatar
+                          logoUrl={t.logoUrl}
+                          name={t.name}
+                          className="w-9 h-9 text-xs"
+                        />
                         <div className="min-w-0">
                           <div className="text-xs font-black text-white truncate">
                             {t.name}
@@ -469,6 +504,7 @@ export const AdminTeamsPage: React.FC = () => {
                               id: t.id,
                               name: t.name,
                               delegateName: t.delegateName ?? '',
+                              currentLogoUrl: t.logoUrl ?? null,
                               logoFile: null,
                             })
                           }
@@ -556,17 +592,24 @@ export const AdminTeamsPage: React.FC = () => {
                 <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
                   Cambiar Escudo (Opcional)
                 </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) =>
-                    setEditingTeam({
-                      ...editingTeam,
-                      logoFile: e.target.files?.[0] ?? null,
-                    })
-                  }
-                  className="w-full text-xs text-zinc-300"
-                />
+                <div className="flex items-center gap-3">
+                  <TeamLogoAvatar
+                    logoUrl={editLogoPreviewUrl ?? editingTeam.currentLogoUrl}
+                    name={editingTeam.name || 'EQ'}
+                    className="w-11 h-11 text-xs"
+                  />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      setEditingTeam({
+                        ...editingTeam,
+                        logoFile: e.target.files?.[0] ?? null,
+                      })
+                    }
+                    className="w-full text-xs text-zinc-300"
+                  />
+                </div>
               </div>
             </div>
 

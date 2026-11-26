@@ -1,14 +1,89 @@
 import { useAuthStore } from '../store/useAuthStore';
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_URL ?? 'http://localhost:3005';
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ?? 'http://localhost:3005'
+)
+  .trim()
+  .replace(/\/+$/, '');
 
 export function resolveTeamLogoUrl(logoUrl?: string | null): string | null {
-  if (!logoUrl) return null;
-  if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
-    return logoUrl;
+  const trimmed = logoUrl?.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed;
   }
-  return `${API_BASE_URL}${logoUrl.startsWith('/') ? '' : '/'}${logoUrl}`;
+  return `${API_BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+}
+
+/**
+ * Optimiza y redimensiona el escudo en cliente (máx. 256x256 px preservando transparencia)
+ * para cargas rápidas y livianas en cualquier red móvil o almacenamiento persistente.
+ */
+export async function optimizeLogoImageFile(
+  file: File,
+  maxDimension = 256,
+): Promise<File> {
+  if (typeof document === 'undefined' || !file.type.startsWith('image/')) {
+    return file;
+  }
+
+  return new Promise<File>((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      try {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          const ratio = Math.min(maxDimension / width, maxDimension / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const outputType =
+          file.type === 'image/jpeg' || file.type === 'image/jpg'
+            ? 'image/jpeg'
+            : 'image/png';
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const ext = outputType === 'image/jpeg' ? '.jpg' : '.png';
+            const cleanBase = file.name.replace(/\.[^/.]+$/, '') || 'escudo';
+            resolve(
+              new File([blob], `${cleanBase}${ext}`, { type: outputType }),
+            );
+          },
+          outputType,
+          0.88,
+        );
+      } catch {
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
 }
 
 export function normalizeExternalUrl(url?: string | null): string | null {

@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import {
   normalizeExternalUrl,
-  resolveTeamLogoUrl,
 } from '../../../shared/api/httpClient';
+import { TeamLogoAvatar } from '../../../shared/components/TeamLogoAvatar';
 import { useAuthStore } from '../../../shared/store/useAuthStore';
 import { EditMatchScheduleModal } from '../../matches/components/EditMatchScheduleModal';
 import {
@@ -43,18 +43,13 @@ const TeamBadge: React.FC<{ team: Team; size?: 'sm' | 'md' }> = ({
   team,
   size = 'md',
 }) => {
-  const logo = resolveTeamLogoUrl(team.logoUrl);
   const dim = size === 'sm' ? 'w-6 h-6 text-[10px]' : 'w-8 h-8 text-xs';
   return (
-    <div
-      className={`${dim} rounded-full bg-zinc-950 border border-zinc-700 flex items-center justify-center overflow-hidden font-black text-yellow-400 shrink-0`}
-    >
-      {logo ? (
-        <img src={logo} alt={team.name} className="w-full h-full object-cover" />
-      ) : (
-        team.name.slice(0, 2).toUpperCase()
-      )}
-    </div>
+    <TeamLogoAvatar
+      logoUrl={team.logoUrl}
+      name={team.name}
+      className={`${dim} bg-zinc-950`}
+    />
   );
 };
 
@@ -522,7 +517,6 @@ export const TeamScheduleFilter: React.FC<TeamScheduleFilterProps> = ({
                   <tbody>
                     {block.standings.map((row, idx) => {
                       const isQualified = idx < block.qualifiersPerGroup;
-                      const logo = resolveTeamLogoUrl(row.logoUrl);
 
                       return (
                         <tr
@@ -551,17 +545,11 @@ export const TeamScheduleFilter: React.FC<TeamScheduleFilterProps> = ({
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-full bg-zinc-950 border border-zinc-700 flex items-center justify-center overflow-hidden text-[9px] font-black text-yellow-400 shrink-0">
-                                {logo ? (
-                                  <img
-                                    src={logo}
-                                    alt={row.teamName}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <Shield className="w-3 h-3" />
-                                )}
-                              </div>
+                              <TeamLogoAvatar
+                                logoUrl={row.logoUrl}
+                                name={row.teamName}
+                                className="w-6 h-6 text-[9px] bg-zinc-950"
+                              />
                               <div>
                                 <div className="font-bold text-white leading-tight">
                                   {row.teamName}

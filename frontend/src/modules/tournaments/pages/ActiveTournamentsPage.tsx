@@ -17,9 +17,9 @@ import {
 import {
   apiFetch,
   normalizeExternalUrl,
-  resolveTeamLogoUrl,
 } from '../../../shared/api/httpClient';
 import { CardGridSkeleton } from '../../../shared/components/LoadingUI';
+import { TeamLogoAvatar } from '../../../shared/components/TeamLogoAvatar';
 import { useAuthStore } from '../../../shared/store/useAuthStore';
 import {
   MatchSummary,
@@ -68,8 +68,9 @@ export const ActiveTournamentsPage: React.FC = () => {
   };
 
   const { data: tournaments, isLoading } = useQuery<TournamentListItem[]>({
-    queryKey: ['tournaments-list'],
-    queryFn: () => apiFetch<TournamentListItem[]>('/tournaments'),
+    queryKey: ['public-tournaments-list'],
+    queryFn: () =>
+      apiFetch<TournamentListItem[]>('/tournaments?publishedOnly=true'),
   });
 
   const { data: friendlyMatches, isLoading: isLoadingFriendlies } = useQuery<
@@ -82,6 +83,7 @@ export const ActiveTournamentsPage: React.FC = () => {
   const officialTournaments = useMemo(() => {
     return (tournaments ?? []).filter(
       (t) =>
+        t.isPublished !== false &&
         !t.name.toLowerCase().includes('amistoso') &&
         !t.name.toLowerCase().includes('fogueo'),
     );
@@ -524,8 +526,6 @@ export const ActiveTournamentsPage: React.FC = () => {
                 {filteredFriendlies.map((m) => {
                   const isLive = m.status === 'IN_PROGRESS';
                   const isFinished = m.status === 'FINISHED';
-                  const homeLogo = resolveTeamLogoUrl(m.homeTeam.logoUrl);
-                  const awayLogo = resolveTeamLogoUrl(m.awayTeam.logoUrl);
 
                   return (
                     <div
@@ -575,17 +575,11 @@ export const ActiveTournamentsPage: React.FC = () => {
                       <div className="grid grid-cols-12 items-center gap-3">
                         {/* Local */}
                         <div className="col-span-5 flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-center font-black text-xs text-yellow-400 overflow-hidden shrink-0">
-                            {homeLogo ? (
-                              <img
-                                src={homeLogo}
-                                alt={m.homeTeam.name}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              m.homeTeam.name.slice(0, 2).toUpperCase()
-                            )}
-                          </div>
+                          <TeamLogoAvatar
+                            logoUrl={m.homeTeam.logoUrl}
+                            name={m.homeTeam.name}
+                            className="w-10 h-10 rounded-2xl bg-zinc-950 border-zinc-800 text-xs"
+                          />
                           <span
                             className={`text-sm font-black truncate ${
                               m.winnerTeamId === m.homeTeamId
@@ -618,17 +612,11 @@ export const ActiveTournamentsPage: React.FC = () => {
                           >
                             {m.awayTeam.name}
                           </span>
-                          <div className="w-10 h-10 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-center font-black text-xs text-yellow-400 overflow-hidden shrink-0">
-                            {awayLogo ? (
-                              <img
-                                src={awayLogo}
-                                alt={m.awayTeam.name}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              m.awayTeam.name.slice(0, 2).toUpperCase()
-                            )}
-                          </div>
+                          <TeamLogoAvatar
+                            logoUrl={m.awayTeam.logoUrl}
+                            name={m.awayTeam.name}
+                            className="w-10 h-10 rounded-2xl bg-zinc-950 border-zinc-800 text-xs"
+                          />
                         </div>
                       </div>
 

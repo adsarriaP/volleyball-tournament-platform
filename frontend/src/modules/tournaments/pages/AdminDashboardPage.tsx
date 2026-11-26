@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowLeftRight,
   ArrowRight,
   BookOpen,
   Calendar,
@@ -44,11 +45,13 @@ export const AdminDashboardPage: React.FC = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // 1. Edición de Cruces
+  // 1. Edición de Cruces (Equipos, Horario, Cancha, Mapa y Juez)
   const [scheduleEdits, setScheduleEdits] = useState<
     Record<
       number,
       {
+        homeTeamId: string;
+        awayTeamId: string;
         scheduledAt: string;
         courtNumber: string;
         courtMapUrl: string;
@@ -159,6 +162,29 @@ export const AdminDashboardPage: React.FC = () => {
     },
   });
 
+  const publishTournamentMutation = useMutation({
+    mutationFn: (tournamentId: number) => {
+      setErrorMsg(null);
+      return apiFetch(`/tournaments/${tournamentId}/publish`, {
+        method: 'PATCH',
+      });
+    },
+    onSuccess: () => {
+      const msg =
+        '¡Torneo publicado oficialmente! Ya es visible en la cartelera pública y para los jueces asignados.';
+      setFeedback(msg);
+      toast.success(msg);
+      void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['public-tournaments-list'],
+      });
+    },
+    onError: (err: Error) => {
+      setErrorMsg(err.message);
+      toast.error(err.message);
+    },
+  });
+
   const finishTournamentMutation = useMutation({
     mutationFn: (tournamentId: number) => {
       setErrorMsg(null);
@@ -171,7 +197,10 @@ export const AdminDashboardPage: React.FC = () => {
       setFeedback(msg);
       toast.success(msg);
       setFinishingTournament(null);
-      queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['public-tournaments-list'],
+      });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -226,47 +255,78 @@ export const AdminDashboardPage: React.FC = () => {
     },
   });
 
+  const getMatchEditState = (match: MatchSummary) => {
+    const existing = scheduleEdits[match.id];
+    return {
+      homeTeamId: existing?.homeTeamId ?? String(match.homeTeamId),
+      awayTeamId: existing?.awayTeamId ?? String(match.awayTeamId),
+      scheduledAt:
+        existing?.scheduledAt !== undefined
+          ? existing.scheduledAt
+          : match.scheduledAt
+            ? match.scheduledAt.slice(0, 16)
+            : '',
+      courtNumber:
+        existing?.courtNumber !== undefined
+          ? existing.courtNumber
+          : (match.courtNumber ?? ''),
+      courtMapUrl:
+        existing?.courtMapUrl !== undefined
+          ? existing.courtMapUrl
+          : (match.courtMapUrl ?? ''),
+      refereeId:
+        existing?.refereeId !== undefined
+          ? existing.refereeId
+          : match.refereeId
+            ? String(match.refereeId)
+            : '',
+    };
+  };
+
   const scheduleMatchMutation = useMutation({
     mutationFn: async (match: MatchSummary) => {
       setErrorMsg(null);
-      const edit = scheduleEdits[match.id];
-      const scheduledAt =
-        edit?.scheduledAt !== undefined
-          ? edit.scheduledAt
-          : match.scheduledAt
-            ? match.scheduledAt.slice(0, 16)
-            : '';
-      const courtNumber =
-        edit?.courtNumber !== undefined
-          ? edit.courtNumber
-          : (match.courtNumber ?? '');
-      const courtMapUrl =
-        edit?.courtMapUrl !== undefined
-          ? edit.courtMapUrl
-          : (match.courtMapUrl ?? '');
-      const refereeIdStr =
-        edit?.refereeId !== undefined
-          ? edit.refereeId
-          : match.refereeId
-            ? String(match.refereeId)
-            : '';
+      const edit = getMatchEditState(match);
+      const homeTeamId = Number(edit.homeTeamId);
+      const awayTeamId = Number(edit.awayTeamId);
+
+      if (!homeTeamId || !awayTeamId) {
+        throw new Error('Debes seleccionar ambos equipos para el partido.');
+      }
+      if (homeTeamId === awayTeamId) {
+        throw new Error(
+          'El equipo local y el equipo visitante no pueden ser el mismo equipo.',
+        );
+      }
 
       return apiFetch(`/matches/${match.id}/schedule`, {
         method: 'PATCH',
         body: JSON.stringify({
-          scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
-          courtNumber: courtNumber || null,
-          courtMapUrl: courtMapUrl || null,
-          refereeId: refereeIdStr ? Number(refereeIdStr) : null,
+          homeTeamId,
+          awayTeamId,
+          scheduledAt: edit.scheduledAt
+            ? new Date(edit.scheduledAt).toISOString()
+            : null,
+          courtNumber: edit.courtNumber || null,
+          courtMapUrl: edit.courtMapUrl || null,
+          refereeId: edit.refereeId ? Number(edit.refereeId) : null,
         }),
       });
     },
-    onSuccess: () => {
-      const msg = 'Partido actualizado (Cancha, Mapa y Juez guardados).';
+    onSuccess: (_data, match) => {
+      setScheduleEdits((prev) => {
+        const next = { ...prev };
+        delete next[match.id];
+        return next;
+      });
+      const msg =
+        'Partido actualizado (Equipos, Horario, Cancha, Mapa y Juez guardados).';
       setFeedback(msg);
       toast.success(msg);
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-friendly-matches'] });
+      void queryClient.invalidateQueries({ queryKey: ['friendly-matches'] });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -309,23 +369,127 @@ export const AdminDashboardPage: React.FC = () => {
 
   const updateEditField = (
     match: MatchSummary,
-    field: 'scheduledAt' | 'courtNumber' | 'courtMapUrl' | 'refereeId',
+    field:
+      | 'homeTeamId'
+      | 'awayTeamId'
+      | 'scheduledAt'
+      | 'courtNumber'
+      | 'courtMapUrl'
+      | 'refereeId',
     value: string,
   ) => {
-    setScheduleEdits((prev) => ({
-      ...prev,
-      [match.id]: {
-        scheduledAt:
-          prev[match.id]?.scheduledAt ??
-          (match.scheduledAt ? match.scheduledAt.slice(0, 16) : ''),
-        courtNumber: prev[match.id]?.courtNumber ?? (match.courtNumber ?? ''),
-        courtMapUrl: prev[match.id]?.courtMapUrl ?? (match.courtMapUrl ?? ''),
-        refereeId:
-          prev[match.id]?.refereeId ??
-          (match.refereeId ? String(match.refereeId) : ''),
-        [field]: value,
-      },
-    }));
+    setScheduleEdits((prev) => {
+      const current = prev[match.id];
+      return {
+        ...prev,
+        [match.id]: {
+          homeTeamId: current?.homeTeamId ?? String(match.homeTeamId),
+          awayTeamId: current?.awayTeamId ?? String(match.awayTeamId),
+          scheduledAt:
+            current?.scheduledAt !== undefined
+              ? current.scheduledAt
+              : match.scheduledAt
+                ? match.scheduledAt.slice(0, 16)
+                : '',
+          courtNumber:
+            current?.courtNumber !== undefined
+              ? current.courtNumber
+              : (match.courtNumber ?? ''),
+          courtMapUrl:
+            current?.courtMapUrl !== undefined
+              ? current.courtMapUrl
+              : (match.courtMapUrl ?? ''),
+          refereeId:
+            current?.refereeId !== undefined
+              ? current.refereeId
+              : match.refereeId
+                ? String(match.refereeId)
+                : '',
+          [field]: value,
+        },
+      };
+    });
+  };
+
+  const swapMatchTeams = (match: MatchSummary) => {
+    setScheduleEdits((prev) => {
+      const current = prev[match.id];
+      const currentHome = current?.homeTeamId ?? String(match.homeTeamId);
+      const currentAway = current?.awayTeamId ?? String(match.awayTeamId);
+      return {
+        ...prev,
+        [match.id]: {
+          homeTeamId: currentAway,
+          awayTeamId: currentHome,
+          scheduledAt:
+            current?.scheduledAt !== undefined
+              ? current.scheduledAt
+              : match.scheduledAt
+                ? match.scheduledAt.slice(0, 16)
+                : '',
+          courtNumber:
+            current?.courtNumber !== undefined
+              ? current.courtNumber
+              : (match.courtNumber ?? ''),
+          courtMapUrl:
+            current?.courtMapUrl !== undefined
+              ? current.courtMapUrl
+              : (match.courtMapUrl ?? ''),
+          refereeId:
+            current?.refereeId !== undefined
+              ? current.refereeId
+              : match.refereeId
+                ? String(match.refereeId)
+                : '',
+        },
+      };
+    });
+  };
+
+  const renderTournamentTeamOptions = (tournament: TournamentWithMatches) => {
+    const inscribedMap = new Map<number, Team>();
+    for (const t of tournament.teams ?? []) {
+      inscribedMap.set(t.id, t);
+    }
+    for (const t of allTeams ?? []) {
+      if (t.tournamentId === tournament.id) {
+        inscribedMap.set(t.id, t);
+      }
+    }
+    const inscribedTeams = Array.from(inscribedMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    const otherTeams = (allTeams ?? [])
+      .filter((t) => !inscribedMap.has(t.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (inscribedTeams.length > 0 && otherTeams.length > 0) {
+      return (
+        <>
+          <optgroup label="Equipos de este Torneo">
+            {inscribedTeams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Otros Equipos Registrados">
+            {otherTeams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </optgroup>
+        </>
+      );
+    }
+
+    const combined = inscribedTeams.length > 0 ? inscribedTeams : otherTeams;
+    return combined.map((t) => (
+      <option key={t.id} value={t.id}>
+        {t.name}
+      </option>
+    ));
   };
 
   const openMatchResultEditor = (m: MatchSummary) => {
@@ -537,27 +701,15 @@ export const AdminDashboardPage: React.FC = () => {
           ) : (
             <div className="space-y-3">
               {friendlyMatches.map((m) => {
-                const edit = scheduleEdits[m.id];
-                const scheduledVal =
-                  edit?.scheduledAt !== undefined
-                    ? edit.scheduledAt
-                    : m.scheduledAt
-                      ? m.scheduledAt.slice(0, 16)
-                      : '';
-                const courtVal =
-                  edit?.courtNumber !== undefined
-                    ? edit.courtNumber
-                    : (m.courtNumber ?? '');
-                const mapVal =
-                  edit?.courtMapUrl !== undefined
-                    ? edit.courtMapUrl
-                    : (m.courtMapUrl ?? '');
-                const refVal =
-                  edit?.refereeId !== undefined
-                    ? edit.refereeId
-                    : m.refereeId
-                      ? String(m.refereeId)
-                      : '';
+                const edit = getMatchEditState(m);
+                const homeVal = edit.homeTeamId;
+                const awayVal = edit.awayTeamId;
+                const scheduledVal = edit.scheduledAt;
+                const courtVal = edit.courtNumber;
+                const mapVal = edit.courtMapUrl;
+                const refVal = edit.refereeId;
+                const hasSameTeams = homeVal === awayVal;
+                const hasUnsavedChanges = Boolean(scheduleEdits[m.id]);
                 const isSavingThis =
                   scheduleMatchMutation.isPending &&
                   scheduleMatchMutation.variables?.id === m.id;
@@ -565,7 +717,13 @@ export const AdminDashboardPage: React.FC = () => {
                 return (
                   <div
                     key={m.id}
-                    className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800 space-y-3"
+                    className={`p-4 rounded-2xl bg-zinc-950/80 border space-y-3 transition ${
+                      hasSameTeams
+                        ? 'border-rose-500/60'
+                        : hasUnsavedChanges
+                          ? 'border-yellow-400/50'
+                          : 'border-zinc-800'
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
                       <div className="flex items-center gap-2">
@@ -588,6 +746,11 @@ export const AdminDashboardPage: React.FC = () => {
                         <span className="text-xs font-mono font-bold text-yellow-400">
                           ({m.homeSetsWon} - {m.awaySetsWon} Sets)
                         </span>
+                        {hasUnsavedChanges && (
+                          <span className="px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30 font-bold text-[10px]">
+                            Cambios sin guardar
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -615,11 +778,58 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 text-sm font-black text-white">
-                      <span className="text-amber-400">{m.homeTeam.name}</span>
-                      <span className="text-zinc-500 text-xs">vs</span>
-                      <span className="text-sky-400">{m.awayTeam.name}</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-amber-400 mb-1">
+                          Equipo Local
+                        </label>
+                        <select
+                          value={homeVal}
+                          onChange={(e) =>
+                            updateEditField(m, 'homeTeamId', e.target.value)
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-bold text-white focus:border-yellow-400 outline-none"
+                        >
+                          {(allTeams ?? []).map((team) => (
+                            <option key={team.id} value={team.id}>
+                              {team.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => swapMatchTeams(m)}
+                        title="Invertir Local y Visitante"
+                        className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-yellow-400 text-xs font-bold inline-flex items-center justify-center gap-1 transition"
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        <span className="sm:hidden">Invertir</span>
+                      </button>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-sky-400 mb-1">
+                          Equipo Visitante
+                        </label>
+                        <select
+                          value={awayVal}
+                          onChange={(e) =>
+                            updateEditField(m, 'awayTeamId', e.target.value)
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-bold text-white focus:border-yellow-400 outline-none"
+                        >
+                          {(allTeams ?? []).map((team) => (
+                            <option key={team.id} value={team.id}>
+                              {team.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
+                    {hasSameTeams && (
+                      <p className="text-[11px] font-bold text-rose-400">
+                        ⚠ El equipo local y el visitante deben ser diferentes.
+                      </p>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
                       <div>
@@ -685,7 +895,7 @@ export const AdminDashboardPage: React.FC = () => {
                       <div className="flex items-end">
                         <button
                           type="button"
-                          disabled={isSavingThis}
+                          disabled={isSavingThis || hasSameTeams}
                           onClick={() => scheduleMatchMutation.mutate(m)}
                           className="w-full py-2 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-zinc-950 transition"
                         >
@@ -709,7 +919,22 @@ export const AdminDashboardPage: React.FC = () => {
             </h2>
           </div>
 
-          {officialTournaments.map((tournament) => (
+          {officialTournaments.map((tournament) => {
+            const activeTournamentMatches = tournament.matches.filter(
+              (m) => m.status !== 'CANCELLED',
+            );
+            const confirmedMatchesCount = activeTournamentMatches.filter(
+              (m) =>
+                Boolean(m.refereeId) &&
+                Boolean(m.scheduledAt) &&
+                m.homeTeamId !== m.awayTeamId,
+            ).length;
+            const isReadyToPublish =
+              activeTournamentMatches.length > 0 &&
+              confirmedMatchesCount === activeTournamentMatches.length;
+            const isPublished = tournament.isPublished !== false;
+
+            return (
             <div
               key={tournament.id}
               className="rounded-3xl border border-zinc-800 bg-zinc-900/90 backdrop-blur-xl p-6 space-y-5 shadow-2xl"
@@ -718,6 +943,17 @@ export const AdminDashboardPage: React.FC = () => {
                 <div>
                   <h2 className="text-xl font-black text-white flex flex-wrap items-center gap-2.5">
                     {tournament.name}
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                        isPublished
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      }`}
+                    >
+                      {isPublished
+                        ? '🌐 Publicado'
+                        : '📝 Borrador (Sin Publicar)'}
+                    </span>
                     {tournament.status === 'FINISHED' && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                         <CheckCircle2 className="w-3 h-3" />
@@ -749,7 +985,14 @@ export const AdminDashboardPage: React.FC = () => {
                   <p className="text-xs text-zinc-400 mt-0.5">
                     Cupo: {tournament.teams.length} / {tournament.maxTeams ?? 20} equipos •{' '}
                     {tournament.groupsCount ?? 2} Grupos • Clasifican {tournament.qualifiersPerGroup} por grupo •{' '}
-                    Horarios automáticos: 8:00 AM a 6:00 PM
+                    Confirmados (Juez + Hora):{' '}
+                    <strong
+                      className={
+                        isReadyToPublish ? 'text-emerald-400' : 'text-amber-300'
+                      }
+                    >
+                      {confirmedMatchesCount} / {activeTournamentMatches.length}
+                    </strong>
                   </p>
                 </div>
 
@@ -785,11 +1028,38 @@ export const AdminDashboardPage: React.FC = () => {
                     <>
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 text-yellow-400 border border-zinc-800">
                         <CheckCircle2 className="w-4 h-4" />
-                        {tournament.matches.length}{' '}
-                        {tournament.matches.length === 1
-                          ? 'Partido Programado'
-                          : 'Cruces Programados'}
+                        {confirmedMatchesCount}/{activeTournamentMatches.length}{' '}
+                        Confirmados
                       </span>
+                      {!isPublished && (
+                        <button
+                          type="button"
+                          disabled={
+                            !isReadyToPublish ||
+                            publishTournamentMutation.isPending
+                          }
+                          title={
+                            isReadyToPublish
+                              ? 'Publicar torneo en la cartelera pública'
+                              : 'Todos los partidos deben tener Juez asignado y Fecha/Hora guardada antes de publicar'
+                          }
+                          onClick={() =>
+                            publishTournamentMutation.mutate(tournament.id)
+                          }
+                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-black bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 shadow-lg shadow-emerald-400/20 transition"
+                        >
+                          {publishTournamentMutation.isPending &&
+                          publishTournamentMutation.variables ===
+                            tournament.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Publicando...
+                            </>
+                          ) : (
+                            '📢 Publicar Torneo'
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={advanceKnockoutMutation.isPending}
@@ -832,6 +1102,24 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
               </div>
 
+              {!isPublished && (
+                <div
+                  className={`rounded-2xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                    isReadyToPublish
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  }`}
+                >
+                  <span>
+                    {activeTournamentMatches.length === 0
+                      ? '📝 Este torneo está oculto al público. Inscribe los equipos y genera los partidos para asignarles juez y horario antes de publicarlo.'
+                      : isReadyToPublish
+                        ? `✓ Todos los ${activeTournamentMatches.length} partidos tienen Juez y Fecha/Hora confirmada. Presiona "📢 Publicar Torneo" para hacerlo público.`
+                        : `⚠ Requisito para publicar: todos los partidos deben tener al menos un Juez asignado y su Fecha/Hora guardada (${confirmedMatchesCount} de ${activeTournamentMatches.length} confirmados).`}
+                  </span>
+                </div>
+              )}
+
               {tournament.matches.length > 0 && (
                 <div className="space-y-3">
                   <button
@@ -843,7 +1131,7 @@ export const AdminDashboardPage: React.FC = () => {
                     <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-yellow-400">
                       <Calendar className="w-4 h-4 shrink-0" />
                       <span>
-                        Edición de Cancha, Link Google Maps y Juez (
+                        Edición de Equipos, Horarios, Cancha, Link Google Maps y Juez (
                         {tournament.matches.length} partidos)
                       </span>
                     </div>
@@ -861,364 +1149,576 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                   </button>
 
-                  {expandedTournamentIds[tournament.id] && (
-                    <div className="space-y-4">
-                      {/* Vista Tarjetas en Móvil (sin scroll horizontal) */}
-                      <div className="lg:hidden space-y-3">
-                        {tournament.matches.map((m) => {
-                          const edit = scheduleEdits[m.id];
-                          const dateVal =
-                            edit?.scheduledAt !== undefined
-                              ? edit.scheduledAt
-                              : m.scheduledAt
-                                ? m.scheduledAt.slice(0, 16)
-                                : '';
-                          const courtVal =
-                            edit?.courtNumber !== undefined
-                              ? edit.courtNumber
-                              : (m.courtNumber ?? '');
-                          const mapVal =
-                            edit?.courtMapUrl !== undefined
-                              ? edit.courtMapUrl
-                              : (m.courtMapUrl ?? '');
-                          const refVal =
-                            edit?.refereeId !== undefined
-                              ? edit.refereeId
-                              : m.refereeId
-                                ? String(m.refereeId)
-                                : '';
+                  {expandedTournamentIds[tournament.id] &&
+                    (() => {
+                      const teamNameById = new Map<number, string>();
+                      for (const t of tournament.teams ?? []) {
+                        teamNameById.set(t.id, t.name);
+                      }
+                      for (const t of allTeams ?? []) {
+                        teamNameById.set(t.id, t.name);
+                      }
 
-                          const isSavingThis =
-                            scheduleMatchMutation.isPending &&
-                            scheduleMatchMutation.variables?.id === m.id;
+                      const countByTeam = new Map<number, number>();
+                      for (const t of tournament.teams ?? []) {
+                        countByTeam.set(t.id, 0);
+                      }
+                      for (const m of tournament.matches) {
+                        const ed = getMatchEditState(m);
+                        const hId = Number(ed.homeTeamId);
+                        const aId = Number(ed.awayTeamId);
+                        if (hId) {
+                          countByTeam.set(hId, (countByTeam.get(hId) ?? 0) + 1);
+                        }
+                        if (aId && aId !== hId) {
+                          countByTeam.set(aId, (countByTeam.get(aId) ?? 0) + 1);
+                        }
+                      }
 
-                          return (
-                            <div
-                              key={m.id}
-                              className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3 text-xs"
-                            >
-                              <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-2.5">
-                                <div>
-                                  <div className="font-black text-white text-sm">
-                                    {m.homeTeam.name}{' '}
-                                    <span className="text-yellow-400">vs</span>{' '}
-                                    {m.awayTeam.name}
-                                  </div>
-                                  <div className="text-[11px] text-zinc-400 mt-0.5">
-                                    {m.phase?.name ?? 'Fase'} • {m.status} (
-                                    {m.homeSetsWon}-{m.awaySetsWon})
-                                  </div>
-                                </div>
+                      const countEntries = Array.from(
+                        countByTeam.entries(),
+                      ).sort((a, b) =>
+                        (teamNameById.get(a[0]) ?? '').localeCompare(
+                          teamNameById.get(b[0]) ?? '',
+                        ),
+                      );
+                      const countsOnly = countEntries.map(([, c]) => c);
+                      const minCount =
+                        countsOnly.length > 0 ? Math.min(...countsOnly) : 0;
+                      const maxCount =
+                        countsOnly.length > 0 ? Math.max(...countsOnly) : 0;
+                      const isBalanced = minCount === maxCount;
+                      const teamOptions =
+                        renderTournamentTeamOptions(tournament);
+
+                      return (
+                        <div className="space-y-4">
+                          {/* Barra resumen en vivo de partidos programados por equipo */}
+                          {countEntries.length > 0 && (
+                            <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-3 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <span className="font-black uppercase tracking-wider text-zinc-400">
+                                  Partidos asignados por equipo:
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                                    isBalanced
+                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                      : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                  }`}
+                                >
+                                  {isBalanced
+                                    ? `✓ Equilibrado (${minCount} PJ c/u)`
+                                    : `Rango: ${minCount} a ${maxCount} PJ`}
+                                </span>
                               </div>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <div>
-                                  <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
-                                    Fecha y Hora
-                                  </label>
-                                  <input
-                                    type="datetime-local"
-                                    value={dateVal}
-                                    onChange={(e) =>
-                                      updateEditField(
-                                        m,
-                                        'scheduledAt',
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
-                                    Cancha
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="Ej. Cancha Principal"
-                                    value={courtVal}
-                                    onChange={(e) =>
-                                      updateEditField(
-                                        m,
-                                        'courtNumber',
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
-                                    Link Google Maps
-                                  </label>
-                                  <div className="flex items-center gap-1.5">
-                                    <input
-                                      type="url"
-                                      placeholder="https://maps.google.com/..."
-                                      value={mapVal}
-                                      onChange={(e) =>
-                                        updateEditField(
-                                          m,
-                                          'courtMapUrl',
-                                          e.target.value,
-                                        )
-                                      }
-                                      className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
-                                    />
-                                    {mapVal && (
-                                      <a
-                                        href={mapVal}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        title="Abrir en Google Maps"
-                                        className="p-2 rounded-xl bg-zinc-800 text-yellow-400 hover:bg-yellow-400 hover:text-zinc-950 shrink-0"
-                                      >
-                                        <ExternalLink className="w-3.5 h-3.5" />
-                                      </a>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div>
-                                  <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
-                                    Juez Asignado
-                                  </label>
-                                  <select
-                                    value={refVal}
-                                    onChange={(e) =>
-                                      updateEditField(
-                                        m,
-                                        'refereeId',
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
+                              <div className="flex flex-wrap gap-1.5">
+                                {countEntries.map(([tId, cnt]) => (
+                                  <span
+                                    key={tId}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] border ${
+                                      !isBalanced && cnt === maxCount
+                                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-200 font-bold'
+                                        : !isBalanced && cnt === minCount
+                                          ? 'bg-sky-500/15 border-sky-400/40 text-sky-200 font-bold'
+                                          : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                                    }`}
                                   >
-                                    <option value="">-- Sin Juez --</option>
-                                    {referees?.map((r) => (
-                                      <option key={r.id} value={r.id}>
-                                        {r.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-2 gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => openMatchResultEditor(m)}
-                                  className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5 text-yellow-400" />
-                                  Marcador
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isSavingThis}
-                                  onClick={() =>
-                                    scheduleMatchMutation.mutate(m)
-                                  }
-                                  className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
-                                >
-                                  {isSavingThis ? (
-                                    <>
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                      Guardando...
-                                    </>
-                                  ) : (
-                                    'Guardar'
-                                  )}
-                                </button>
+                                    <span>
+                                      {teamNameById.get(tId) ?? `Equipo #${tId}`}
+                                    </span>
+                                    <strong className="text-yellow-400 font-mono">
+                                      {cnt} PJ
+                                    </strong>
+                                  </span>
+                                ))}
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
+                          )}
 
-                      {/* Vista Tabla en Escritorio */}
-                      <div className="hidden lg:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-zinc-800 text-zinc-400 uppercase text-[10px]">
-                          <th className="py-2.5 px-2">Partido / Fase</th>
-                          <th className="py-2.5 px-2">Fecha y Hora</th>
-                          <th className="py-2.5 px-2">Nombre Cancha (String)</th>
-                          <th className="py-2.5 px-2">Link Google Maps</th>
-                          <th className="py-2.5 px-2">Juez Asignado</th>
-                          <th className="py-2.5 px-2 text-right">Guardar</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tournament.matches.map((m) => {
-                          const edit = scheduleEdits[m.id];
-                          const dateVal =
-                            edit?.scheduledAt !== undefined
-                              ? edit.scheduledAt
-                              : m.scheduledAt
-                                ? m.scheduledAt.slice(0, 16)
-                                : '';
-                          const courtVal =
-                            edit?.courtNumber !== undefined
-                              ? edit.courtNumber
-                              : (m.courtNumber ?? '');
-                          const mapVal =
-                            edit?.courtMapUrl !== undefined
-                              ? edit.courtMapUrl
-                              : (m.courtMapUrl ?? '');
-                          const refVal =
-                            edit?.refereeId !== undefined
-                              ? edit.refereeId
-                              : m.refereeId
-                                ? String(m.refereeId)
-                                : '';
+                          {/* Vista Tarjetas en Móvil (sin scroll horizontal) */}
+                          <div className="lg:hidden space-y-3">
+                            {tournament.matches.map((m) => {
+                              const edit = getMatchEditState(m);
+                              const homeVal = edit.homeTeamId;
+                              const awayVal = edit.awayTeamId;
+                              const dateVal = edit.scheduledAt;
+                              const courtVal = edit.courtNumber;
+                              const mapVal = edit.courtMapUrl;
+                              const refVal = edit.refereeId;
+                              const hasSameTeams = homeVal === awayVal;
+                              const hasUnsavedChanges = Boolean(
+                                scheduleEdits[m.id],
+                              );
 
-                          return (
-                            <tr
-                              key={m.id}
-                              className="border-b border-zinc-800/70 hover:bg-zinc-800/40"
-                            >
-                              <td className="py-2.5 px-2">
-                                <div className="font-extrabold text-white">
-                                  {m.homeTeam.name}{' '}
-                                  <span className="text-yellow-400">vs</span>{' '}
-                                  {m.awayTeam.name}
-                                </div>
-                                <div className="text-[10px] text-zinc-400">
-                                  {m.phase?.name ?? 'Fase'} • {m.status} (
-                                  {m.homeSetsWon}-{m.awaySetsWon})
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-2">
-                                <input
-                                  type="datetime-local"
-                                  value={dateVal}
-                                  onChange={(e) =>
-                                    updateEditField(
-                                      m,
-                                      'scheduledAt',
-                                      e.target.value,
-                                    )
-                                  }
-                                  className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
-                                />
-                              </td>
-                              <td className="py-2.5 px-2">
-                                <div className="flex items-center gap-1">
-                                  <MapPin className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
-                                  <input
-                                    type="text"
-                                    placeholder="Ej. Cancha Principal"
-                                    value={courtVal}
-                                    onChange={(e) =>
-                                      updateEditField(
-                                        m,
-                                        'courtNumber',
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="w-36 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
-                                  />
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-2">
-                                <div className="flex items-center gap-1">
-                                  <input
-                                    type="url"
-                                    placeholder="https://maps.google.com/..."
-                                    value={mapVal}
-                                    onChange={(e) =>
-                                      updateEditField(
-                                        m,
-                                        'courtMapUrl',
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="w-44 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
-                                  />
-                                  {mapVal && (
-                                    <a
-                                      href={mapVal}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      title="Abrir en Google Maps"
-                                      className="p-1.5 rounded-lg bg-zinc-800 text-yellow-400 hover:bg-yellow-400 hover:text-zinc-950"
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                    </a>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-2">
-                                <select
-                                  value={refVal}
-                                  onChange={(e) =>
-                                    updateEditField(
-                                      m,
-                                      'refereeId',
-                                      e.target.value,
-                                    )
-                                  }
-                                  className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
+                              const isSavingThis =
+                                scheduleMatchMutation.isPending &&
+                                scheduleMatchMutation.variables?.id === m.id;
+
+                              return (
+                                <div
+                                  key={m.id}
+                                  className={`rounded-2xl border bg-zinc-950/90 p-4 space-y-3 text-xs transition ${
+                                    hasSameTeams
+                                      ? 'border-rose-500/60'
+                                      : hasUnsavedChanges
+                                        ? 'border-yellow-400/50'
+                                        : 'border-zinc-800'
+                                  }`}
                                 >
-                                  <option value="">-- Sin Juez --</option>
-                                  {referees?.map((r) => (
-                                    <option key={r.id} value={r.id}>
-                                      {r.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-2.5 px-2 text-right">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => openMatchResultEditor(m)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
-                                    title="Corregir Marcador / Resultado"
-                                  >
-                                    <Edit3 className="w-3 h-3 text-yellow-400" />
-                                    Marcador
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      scheduleMatchMutation.isPending &&
-                                      scheduleMatchMutation.variables?.id ===
-                                        m.id
-                                    }
-                                    onClick={() =>
-                                      scheduleMatchMutation.mutate(m)
-                                    }
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
-                                  >
-                                    {scheduleMatchMutation.isPending &&
-                                    scheduleMatchMutation.variables?.id ===
-                                      m.id ? (
-                                      <>
-                                        <Loader2 className="w-3 h-3 animate-spin" />
-                                        Guardando...
-                                      </>
-                                    ) : (
-                                      'Guardar'
-                                    )}
-                                  </button>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+                                    <div className="text-[11px] text-zinc-400 font-semibold">
+                                      Partido #{m.id} • {m.phase?.name ?? 'Fase'} •{' '}
+                                      {m.status} ({m.homeSetsWon}-{m.awaySetsWon})
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      {Boolean(m.refereeId) &&
+                                      Boolean(m.scheduledAt) ? (
+                                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold text-[10px]">
+                                          ✓ Confirmado
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold text-[10px]">
+                                          ⚠ Falta Juez o Fecha
+                                        </span>
+                                      )}
+                                      {hasUnsavedChanges && (
+                                        <span className="px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30 font-bold text-[10px]">
+                                          Sin guardar
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2">
+                                    <div>
+                                      <label className="block text-[10px] uppercase font-bold text-amber-400 mb-1">
+                                        Equipo Local
+                                      </label>
+                                      <select
+                                        value={homeVal}
+                                        onChange={(e) =>
+                                          updateEditField(
+                                            m,
+                                            'homeTeamId',
+                                            e.target.value,
+                                          )
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-bold text-xs focus:border-yellow-400 outline-none"
+                                      >
+                                        {teamOptions}
+                                      </select>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => swapMatchTeams(m)}
+                                      title="Invertir Local y Visitante"
+                                      className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-yellow-400 text-xs font-bold inline-flex items-center justify-center gap-1 transition"
+                                    >
+                                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                                      <span className="sm:hidden">Invertir</span>
+                                    </button>
+
+                                    <div>
+                                      <label className="block text-[10px] uppercase font-bold text-sky-400 mb-1">
+                                        Equipo Visitante
+                                      </label>
+                                      <select
+                                        value={awayVal}
+                                        onChange={(e) =>
+                                          updateEditField(
+                                            m,
+                                            'awayTeamId',
+                                            e.target.value,
+                                          )
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-bold text-xs focus:border-yellow-400 outline-none"
+                                      >
+                                        {teamOptions}
+                                      </select>
+                                    </div>
+                                  </div>
+                                  {hasSameTeams && (
+                                    <p className="text-[11px] font-bold text-rose-400">
+                                      ⚠ El equipo local y el visitante deben ser
+                                      diferentes.
+                                    </p>
+                                  )}
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div>
+                                      <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
+                                        Fecha y Hora
+                                      </label>
+                                      <input
+                                        type="datetime-local"
+                                        value={dateVal}
+                                        onChange={(e) =>
+                                          updateEditField(
+                                            m,
+                                            'scheduledAt',
+                                            e.target.value,
+                                          )
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
+                                        Cancha
+                                      </label>
+                                      <input
+                                        type="text"
+                                        placeholder="Ej. Cancha Principal"
+                                        value={courtVal}
+                                        onChange={(e) =>
+                                          updateEditField(
+                                            m,
+                                            'courtNumber',
+                                            e.target.value,
+                                          )
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
+                                        Link Google Maps
+                                      </label>
+                                      <div className="flex items-center gap-1.5">
+                                        <input
+                                          type="url"
+                                          placeholder="https://maps.google.com/..."
+                                          value={mapVal}
+                                          onChange={(e) =>
+                                            updateEditField(
+                                              m,
+                                              'courtMapUrl',
+                                              e.target.value,
+                                            )
+                                          }
+                                          className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
+                                        />
+                                        {mapVal && (
+                                          <a
+                                            href={mapVal}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            title="Abrir en Google Maps"
+                                            className="p-2 rounded-xl bg-zinc-800 text-yellow-400 hover:bg-yellow-400 hover:text-zinc-950 shrink-0"
+                                          >
+                                            <ExternalLink className="w-3.5 h-3.5" />
+                                          </a>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10px] uppercase font-bold text-zinc-400 mb-1">
+                                        Juez Asignado
+                                      </label>
+                                      <select
+                                        value={refVal}
+                                        onChange={(e) =>
+                                          updateEditField(
+                                            m,
+                                            'refereeId',
+                                            e.target.value,
+                                          )
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
+                                      >
+                                        <option value="">-- Sin Juez --</option>
+                                        {referees?.map((r) => (
+                                          <option key={r.id} value={r.id}>
+                                            {r.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => openMatchResultEditor(m)}
+                                      className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5 text-yellow-400" />
+                                      Marcador
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingThis || hasSameTeams}
+                                      onClick={() =>
+                                        scheduleMatchMutation.mutate(m)
+                                      }
+                                      className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
+                                    >
+                                      {isSavingThis ? (
+                                        <>
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          Guardando...
+                                        </>
+                                      ) : (
+                                        'Guardar'
+                                      )}
+                                    </button>
+                                  </div>
                                 </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                      </div>
-                    </div>
-                  )}
+                              );
+                            })}
+                          </div>
+
+                          {/* Vista Tabla en Escritorio */}
+                          <div className="hidden lg:block overflow-x-auto">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead>
+                                <tr className="border-b border-zinc-800 text-zinc-400 uppercase text-[10px]">
+                                  <th className="py-2.5 px-2">
+                                    Equipos (Local vs Visitante) / Fase
+                                  </th>
+                                  <th className="py-2.5 px-2">Fecha y Hora</th>
+                                  <th className="py-2.5 px-2">
+                                    Nombre Cancha (String)
+                                  </th>
+                                  <th className="py-2.5 px-2">
+                                    Link Google Maps
+                                  </th>
+                                  <th className="py-2.5 px-2">Juez Asignado</th>
+                                  <th className="py-2.5 px-2 text-right">
+                                    Guardar
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {tournament.matches.map((m) => {
+                                  const edit = getMatchEditState(m);
+                                  const homeVal = edit.homeTeamId;
+                                  const awayVal = edit.awayTeamId;
+                                  const dateVal = edit.scheduledAt;
+                                  const courtVal = edit.courtNumber;
+                                  const mapVal = edit.courtMapUrl;
+                                  const refVal = edit.refereeId;
+                                  const hasSameTeams = homeVal === awayVal;
+                                  const hasUnsavedChanges = Boolean(
+                                    scheduleEdits[m.id],
+                                  );
+
+                                  return (
+                                    <tr
+                                      key={m.id}
+                                      className={`border-b transition ${
+                                        hasSameTeams
+                                          ? 'border-rose-500/50 bg-rose-950/20'
+                                          : hasUnsavedChanges
+                                            ? 'border-yellow-400/30 bg-yellow-400/5'
+                                            : 'border-zinc-800/70 hover:bg-zinc-800/40'
+                                      }`}
+                                    >
+                                      <td className="py-2.5 px-2 min-w-[290px]">
+                                        <div className="flex items-center gap-1.5">
+                                          <select
+                                            value={homeVal}
+                                            title="Equipo Local"
+                                            onChange={(e) =>
+                                              updateEditField(
+                                                m,
+                                                'homeTeamId',
+                                                e.target.value,
+                                              )
+                                            }
+                                            className="w-36 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-amber-300 font-bold text-xs focus:border-yellow-400 outline-none"
+                                          >
+                                            {teamOptions}
+                                          </select>
+                                          <button
+                                            type="button"
+                                            onClick={() => swapMatchTeams(m)}
+                                            title="Invertir Local y Visitante"
+                                            className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-yellow-400 transition shrink-0"
+                                          >
+                                            <ArrowLeftRight className="w-3 h-3" />
+                                          </button>
+                                          <select
+                                            value={awayVal}
+                                            title="Equipo Visitante"
+                                            onChange={(e) =>
+                                              updateEditField(
+                                                m,
+                                                'awayTeamId',
+                                                e.target.value,
+                                              )
+                                            }
+                                            className="w-36 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-sky-300 font-bold text-xs focus:border-yellow-400 outline-none"
+                                          >
+                                            {teamOptions}
+                                          </select>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-zinc-400">
+                                          <span>
+                                            #{m.id} • {m.phase?.name ?? 'Fase'} •{' '}
+                                            {m.status} ({m.homeSetsWon}-
+                                            {m.awaySetsWon})
+                                          </span>
+                                          {Boolean(m.refereeId) &&
+                                          Boolean(m.scheduledAt) ? (
+                                            <span className="text-emerald-400 font-bold">
+                                              ✓ Confirmado
+                                            </span>
+                                          ) : (
+                                            <span className="text-amber-300 font-bold">
+                                              ⚠ Falta Juez/Hora
+                                            </span>
+                                          )}
+                                          {hasSameTeams && (
+                                            <span className="text-rose-400 font-bold">
+                                              ⚠ Mismo equipo
+                                            </span>
+                                          )}
+                                          {!hasSameTeams && hasUnsavedChanges && (
+                                            <span className="text-yellow-400 font-bold">
+                                              • Sin guardar
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="py-2.5 px-2">
+                                        <input
+                                          type="datetime-local"
+                                          value={dateVal}
+                                          onChange={(e) =>
+                                            updateEditField(
+                                              m,
+                                              'scheduledAt',
+                                              e.target.value,
+                                            )
+                                          }
+                                          className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
+                                        />
+                                      </td>
+                                      <td className="py-2.5 px-2">
+                                        <div className="flex items-center gap-1">
+                                          <MapPin className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                                          <input
+                                            type="text"
+                                            placeholder="Ej. Cancha Principal"
+                                            value={courtVal}
+                                            onChange={(e) =>
+                                              updateEditField(
+                                                m,
+                                                'courtNumber',
+                                                e.target.value,
+                                              )
+                                            }
+                                            className="w-32 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
+                                          />
+                                        </div>
+                                      </td>
+                                      <td className="py-2.5 px-2">
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            type="url"
+                                            placeholder="https://maps.google.com/..."
+                                            value={mapVal}
+                                            onChange={(e) =>
+                                              updateEditField(
+                                                m,
+                                                'courtMapUrl',
+                                                e.target.value,
+                                              )
+                                            }
+                                            className="w-40 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
+                                          />
+                                          {mapVal && (
+                                            <a
+                                              href={mapVal}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              title="Abrir en Google Maps"
+                                              className="p-1.5 rounded-lg bg-zinc-800 text-yellow-400 hover:bg-yellow-400 hover:text-zinc-950"
+                                            >
+                                              <ExternalLink className="w-3.5 h-3.5" />
+                                            </a>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="py-2.5 px-2">
+                                        <select
+                                          value={refVal}
+                                          onChange={(e) =>
+                                            updateEditField(
+                                              m,
+                                              'refereeId',
+                                              e.target.value,
+                                            )
+                                          }
+                                          className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
+                                        >
+                                          <option value="">-- Sin Juez --</option>
+                                          {referees?.map((r) => (
+                                            <option key={r.id} value={r.id}>
+                                              {r.name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </td>
+                                      <td className="py-2.5 px-2 text-right">
+                                        <div className="inline-flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              openMatchResultEditor(m)
+                                            }
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
+                                            title="Corregir Marcador / Resultado"
+                                          >
+                                            <Edit3 className="w-3 h-3 text-yellow-400" />
+                                            Marcador
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              hasSameTeams ||
+                                              (scheduleMatchMutation.isPending &&
+                                                scheduleMatchMutation.variables
+                                                  ?.id === m.id)
+                                            }
+                                            onClick={() =>
+                                              scheduleMatchMutation.mutate(m)
+                                            }
+                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
+                                          >
+                                            {scheduleMatchMutation.isPending &&
+                                            scheduleMatchMutation.variables
+                                              ?.id === m.id ? (
+                                              <>
+                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                Guardando...
+                                              </>
+                                            ) : (
+                                              'Guardar'
+                                            )}
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

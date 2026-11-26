@@ -205,8 +205,8 @@ export class TournamentsController {
   constructor(private readonly tournamentsService: TournamentsService) {}
 
   @Get()
-  async findAll() {
-    return this.tournamentsService.findAllTournaments();
+  async findAll(@Query('publishedOnly') publishedOnly?: string) {
+    return this.tournamentsService.findAllTournaments(publishedOnly === 'true');
   }
 
   @Get(':id')
@@ -233,6 +233,13 @@ export class TournamentsController {
     @Body() dto: UpdateTournamentDto,
   ) {
     return this.tournamentsService.updateTournament(id, dto);
+  }
+
+  @Patch(':id/publish')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async publishTournament(@Param('id', ParseIntPipe) id: number) {
+    return this.tournamentsService.publishTournament(id);
   }
 
   @Patch(':id/finish')

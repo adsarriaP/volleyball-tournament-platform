@@ -12,6 +12,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface ScheduleMatchInput {
+  homeTeamId?: number;
+  awayTeamId?: number;
   scheduledAt?: string | null;
   courtNumber?: string | null;
   courtMapUrl?: string | null;
@@ -83,6 +85,7 @@ export class MatchesService {
             name: 'Partidos Amistosos / Fogueo',
             formatType: TournamentFormatType.LEAGUE_ONLY,
             status: TournamentStatus.ACTIVE,
+            isPublished: true,
             maxTeams: 100,
             groupsCount: 1,
             maxSets: 3,
@@ -136,42 +139,123 @@ export class MatchesService {
   }
 
   /**
-   * Exclusivo para el Administrador: registra o actualiza la fecha/hora (`scheduledAt`),
-   * cancha (`courtNumber`), link de Google Maps (`courtMapUrl`) y el árbitro (`refereeId`).
+   * Exclusivo para el Administrador: registra o actualiza equipos (`homeTeamId`, `awayTeamId`),
+   * fecha/hora (`scheduledAt`), cancha (`courtNumber`), link de Google Maps (`courtMapUrl`) y el árbitro (`refereeId`).
    */
   public async scheduleMatch(matchId: number, input: ScheduleMatchInput) {
-    const existing = await this.prisma.match.findUnique({
-      where: { id: matchId },
-    });
-    if (!existing) {
-      throw new NotFoundException(`El partido #${matchId} no existe.`);
-    }
-
-    return this.prisma.match.update({
-      where: { id: matchId },
-      data: {
-        scheduledAt:
-          input.scheduledAt !== undefined
-            ? input.scheduledAt
-              ? new Date(input.scheduledAt)
-              : null
-            : undefined,
-        courtNumber:
-          input.courtNumber !== undefined ? input.courtNumber : undefined,
-        courtMapUrl:
-          input.courtMapUrl !== undefined ? input.courtMapUrl : undefined,
-        refereeId:
-          input.refereeId !== undefined ? input.refereeId : undefined,
-      },
-      include: {
-        tournament: true,
-        phase: true,
-        homeTeam: true,
-        awayTeam: true,
-        referee: {
-          select: { id: true, name: true, email: true },
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.match.findUnique({
+        where: { id: matchId },
+        include: {
+          sets: {
+            select: { id: true, servingTeamId: true, winnerTeamId: true },
+          },
         },
-      },
+      });
+      if (!existing) {
+        throw new NotFoundException(`El partido #${matchId} no existe.`);
+      }
+
+      const nextHomeTeamId = input.homeTeamId ?? existing.homeTeamId;
+      const nextAwayTeamId = input.awayTeamId ?? existing.awayTeamId;
+
+      if (nextHomeTeamId === nextAwayTeamId) {
+        throw new BadRequestException(
+          'El equipo local y el equipo visitante deben ser diferentes.',
+        );
+      }
+
+      const teamsChanged =
+        nextHomeTeamId !== existing.homeTeamId ||
+        nextAwayTeamId !== existing.awayTeamId;
+
+      if (teamsChanged) {
+        const [homeTeam, awayTeam] = await Promise.all([
+          tx.team.findUnique({ where: { id: nextHomeTeamId } }),
+          tx.team.findUnique({ where: { id: nextAwayTeamId } }),
+        ]);
+        if (!homeTeam) {
+          throw new NotFoundException(
+            `El equipo local #${nextHomeTeamId} no existe.`,
+          );
+        }
+        if (!awayTeam) {
+          throw new NotFoundException(
+            `El equipo visitante #${nextAwayTeamId} no existe.`,
+          );
+        }
+
+        if (existing.sets.length > 0) {
+          const setIds = existing.sets.map((s) => s.id);
+          await tx.setLineup.deleteMany({
+            where: {
+              setId: { in: setIds },
+              teamId: { notIn: [nextHomeTeamId, nextAwayTeamId] },
+            },
+          });
+
+          for (const s of existing.sets) {
+            const nextServing =
+              s.servingTeamId &&
+              s.servingTeamId !== nextHomeTeamId &&
+              s.servingTeamId !== nextAwayTeamId
+                ? null
+                : undefined;
+            const nextSetWinner =
+              s.winnerTeamId &&
+              s.winnerTeamId !== nextHomeTeamId &&
+              s.winnerTeamId !== nextAwayTeamId
+                ? null
+                : undefined;
+
+            if (nextServing !== undefined || nextSetWinner !== undefined) {
+              await tx.matchSet.update({
+                where: { id: s.id },
+                data: {
+                  servingTeamId: nextServing,
+                  winnerTeamId: nextSetWinner,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      const shouldClearMatchWinner =
+        teamsChanged &&
+        existing.winnerTeamId !== null &&
+        existing.winnerTeamId !== nextHomeTeamId &&
+        existing.winnerTeamId !== nextAwayTeamId;
+
+      return tx.match.update({
+        where: { id: matchId },
+        data: {
+          homeTeamId: nextHomeTeamId,
+          awayTeamId: nextAwayTeamId,
+          winnerTeamId: shouldClearMatchWinner ? null : undefined,
+          scheduledAt:
+            input.scheduledAt !== undefined
+              ? input.scheduledAt
+                ? new Date(input.scheduledAt)
+                : null
+              : undefined,
+          courtNumber:
+            input.courtNumber !== undefined ? input.courtNumber : undefined,
+          courtMapUrl:
+            input.courtMapUrl !== undefined ? input.courtMapUrl : undefined,
+          refereeId:
+            input.refereeId !== undefined ? input.refereeId : undefined,
+        },
+        include: {
+          tournament: true,
+          phase: true,
+          homeTeam: true,
+          awayTeam: true,
+          referee: {
+            select: { id: true, name: true, email: true },
+          },
+        },
+      });
     });
   }
 
@@ -247,7 +331,12 @@ export class MatchesService {
   public async findMyAssignedMatches(refereeId: number, isAdmin = false) {
     return this.prisma.match.findMany({
       where: {
-        ...(isAdmin ? {} : { refereeId }),
+        ...(isAdmin
+          ? {}
+          : {
+              refereeId,
+              tournament: { isPublished: true },
+            }),
         status: {
           in: [MatchStatus.SCHEDULED, MatchStatus.IN_PROGRESS],
         },

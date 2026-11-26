@@ -69,6 +69,7 @@ export class TournamentsService {
         name: input.name.trim(),
         formatType: input.formatType,
         category: input.category ?? TournamentCategory.STANDARD,
+        isPublished: false,
         maxTeams: input.maxTeams ?? 20,
         groupsCount: input.groupsCount ?? 2,
         maxSets: input.maxSets ?? 3,
@@ -84,8 +85,9 @@ export class TournamentsService {
     });
   }
 
-  async findAllTournaments() {
+  async findAllTournaments(publishedOnly = false) {
     const tournaments = await this.prisma.tournament.findMany({
+      where: publishedOnly ? { isPublished: true } : undefined,
       include: {
         teams: true,
         phases: {
@@ -368,6 +370,50 @@ export class TournamentsService {
     };
   }
 
+  /**
+   * Genera jornadas Round-Robin (Método del Círculo / Berger) para que ningún equipo
+   * repita partido antes de que todos los demás hayan jugado su jornada.
+   */
+  private buildRoundRobinRounds(
+    teamIds: number[],
+  ): { homeTeamId: number; awayTeamId: number }[][] {
+    if (teamIds.length < 2) {
+      return [];
+    }
+
+    const list = [...teamIds];
+    if (list.length % 2 !== 0) {
+      list.push(-1); // Descanso (BYE)
+    }
+
+    const n = list.length;
+    const roundsCount = n - 1;
+    const half = n / 2;
+    const rounds: { homeTeamId: number; awayTeamId: number }[][] = [];
+
+    for (let round = 0; round < roundsCount; round++) {
+      const roundPairs: { homeTeamId: number; awayTeamId: number }[] = [];
+      for (let i = 0; i < half; i++) {
+        const t1 = list[i];
+        const t2 = list[n - 1 - i];
+        if (t1 !== -1 && t2 !== -1) {
+          if (i === 0 && round % 2 === 1) {
+            roundPairs.push({ homeTeamId: t2, awayTeamId: t1 });
+          } else {
+            roundPairs.push({ homeTeamId: t1, awayTeamId: t2 });
+          }
+        }
+      }
+      rounds.push(roundPairs);
+
+      // Rotación horaria manteniendo fijo el primer elemento
+      const last = list.pop()!;
+      list.splice(1, 0, last);
+    }
+
+    return rounds;
+  }
+
   private assignAutomaticSchedule(
     pairings: { homeTeamId: number; awayTeamId: number; phaseId: number }[],
     startDate: Date | null,
@@ -557,6 +603,9 @@ export class TournamentsService {
           groupBuckets[idx % groupsCount].push(team);
         });
 
+        const roundsByGroup: { homeTeamId: number; awayTeamId: number }[][][] =
+          [];
+
         for (let gIdx = 0; gIdx < groupsCount; gIdx++) {
           const groupLetter = String.fromCharCode(65 + gIdx);
           const group = await tx.phaseGroup.create({
@@ -578,14 +627,28 @@ export class TournamentsService {
             });
           }
 
-          // Partidos Todos contra Todos dentro del grupo
-          for (let i = 0; i < bucket.length; i++) {
-            for (let j = i + 1; j < bucket.length; j++) {
-              rawPairings.push({
-                phaseId: phase.id,
-                homeTeamId: bucket[i].id,
-                awayTeamId: bucket[j].id,
-              });
+          // Partidos Todos contra Todos ordenados por Jornadas (Método del Círculo / Berger)
+          roundsByGroup.push(
+            this.buildRoundRobinRounds(bucket.map((t) => t.id)),
+          );
+        }
+
+        // Intercalar jornadas entre grupos para evitar que un mismo equipo juegue varios partidos seguidos
+        const maxRounds = Math.max(
+          0,
+          ...roundsByGroup.map((grpRounds) => grpRounds.length),
+        );
+        for (let r = 0; r < maxRounds; r++) {
+          for (let gIdx = 0; gIdx < roundsByGroup.length; gIdx++) {
+            const roundPairs = roundsByGroup[gIdx][r];
+            if (roundPairs) {
+              for (const pair of roundPairs) {
+                rawPairings.push({
+                  phaseId: phase.id,
+                  homeTeamId: pair.homeTeamId,
+                  awayTeamId: pair.awayTeamId,
+                });
+              }
             }
           }
         }
@@ -953,6 +1016,73 @@ export class TournamentsService {
         dailyStartHour: input.dailyStartHour,
         dailyEndHour: input.dailyEndHour,
       },
+    });
+  }
+
+  async publishTournament(id: number) {
+    const existing = await this.prisma.tournament.findUnique({
+      where: { id },
+      include: {
+        matches: {
+          include: {
+            homeTeam: true,
+            awayTeam: true,
+          },
+          orderBy: { id: 'asc' },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`El torneo #${id} no existe.`);
+    }
+
+    const activeMatches = existing.matches.filter(
+      (m) => m.status !== MatchStatus.CANCELLED,
+    );
+
+    if (activeMatches.length === 0) {
+      throw new BadRequestException(
+        'No se puede publicar el torneo porque aún no tiene partidos generados. Primero inscribe los equipos y presiona "Iniciar y Generar Cruces".',
+      );
+    }
+
+    const missingReferee = activeMatches.filter((m) => !m.refereeId);
+    const missingSchedule = activeMatches.filter((m) => !m.scheduledAt);
+    const invalidTeams = activeMatches.filter(
+      (m) => m.homeTeamId === m.awayTeamId,
+    );
+
+    if (
+      missingReferee.length > 0 ||
+      missingSchedule.length > 0 ||
+      invalidTeams.length > 0
+    ) {
+      const reasons: string[] = [];
+      if (missingReferee.length > 0) {
+        reasons.push(
+          `${missingReferee.length} partido(s) sin juez asignado`,
+        );
+      }
+      if (missingSchedule.length > 0) {
+        reasons.push(
+          `${missingSchedule.length} partido(s) sin fecha y hora programada`,
+        );
+      }
+      if (invalidTeams.length > 0) {
+        reasons.push(
+          `${invalidTeams.length} partido(s) con el mismo equipo como local y visitante`,
+        );
+      }
+
+      throw new BadRequestException(
+        `No se puede publicar el torneo aún. Todos los partidos asociados deben estar confirmados: faltan ${reasons.join(', ')}.`,
+      );
+    }
+
+    return this.prisma.tournament.update({
+      where: { id },
+      data: { isPublished: true },
     });
   }
 

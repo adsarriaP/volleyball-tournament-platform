@@ -59,6 +59,7 @@ export interface TournamentRules {
   name: string;
   category?: TournamentCategory;
   status?: TournamentStatus;
+  isPublished?: boolean;
   formatType: TournamentFormatType;
   maxTeams: number;
   groupsCount: number;

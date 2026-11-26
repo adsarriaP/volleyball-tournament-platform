@@ -75,6 +75,7 @@ model Tournament {
   formatType         TournamentFormatType @map("format_type")
   category           TournamentCategory   @default(STANDARD)
   status             TournamentStatus     @default(ACTIVE)
+  isPublished        Boolean              @default(true) @map("is_published")
   maxTeams           Int                  @default(20) @map("max_teams") @db.UnsignedSmallInt
   groupsCount        Int                  @default(2) @map("groups_count") @db.UnsignedTinyInt
   maxSets            Int                  @default(3) @map("max_sets") @db.UnsignedTinyInt
@@ -125,7 +126,7 @@ model Team {
   tournamentId Int?     @map("tournament_id") @db.UnsignedInt
   name         String   @db.VarChar(150)
   delegateName String?  @map("delegate_name") @db.VarChar(150)
-  logoUrl      String?  @map("logo_url") @db.VarChar(255)
+  logoUrl      String?  @map("logo_url") @db.LongText
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(0)
 
   tournament       Tournament?       @relation(fields: [tournamentId], references: [id], onDelete: SetNull)

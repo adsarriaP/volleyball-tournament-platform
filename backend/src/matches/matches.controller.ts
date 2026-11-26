@@ -31,6 +31,16 @@ import { MatchesService } from './matches.service';
 
 export class ScheduleMatchDto {
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  homeTeamId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  awayTeamId?: number;
+
+  @IsOptional()
   @IsString()
   scheduledAt?: string | null;
 

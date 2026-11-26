@@ -6,11 +6,9 @@ import {
   Radio,
   Trophy,
 } from 'lucide-react';
-import {
-  normalizeExternalUrl,
-  resolveTeamLogoUrl,
-} from '../api/httpClient';
+import { normalizeExternalUrl } from '../api/httpClient';
 import { MatchLivePayload } from '../types/volleyball.types';
+import { TeamLogoAvatar } from './TeamLogoAvatar';
 
 interface LiveScoreBannerProps {
   match: MatchLivePayload;
@@ -25,9 +23,6 @@ export const LiveScoreBanner: React.FC<LiveScoreBannerProps> = ({
     match;
   const isHomeServing = currentSet?.servingTeamId === homeTeam.id;
   const isAwayServing = currentSet?.servingTeamId === awayTeam.id;
-
-  const homeLogo = resolveTeamLogoUrl(homeTeam.logoUrl);
-  const awayLogo = resolveTeamLogoUrl(awayTeam.logoUrl);
 
   return (
     <div className="rounded-3xl border border-zinc-800 bg-zinc-900 p-4 md:p-6 shadow-2xl">
@@ -87,17 +82,11 @@ export const LiveScoreBanner: React.FC<LiveScoreBannerProps> = ({
         <div className="grid grid-cols-2 gap-3">
           {/* Local Móvil */}
           <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-3 flex flex-col items-center text-center gap-1.5 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden text-xs font-black text-yellow-400 shrink-0">
-              {homeLogo ? (
-                <img
-                  src={homeLogo}
-                  alt={homeTeam.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                homeTeam.name.slice(0, 2).toUpperCase()
-              )}
-            </div>
+            <TeamLogoAvatar
+              logoUrl={homeTeam.logoUrl}
+              name={homeTeam.name}
+              className="w-10 h-10 text-xs"
+            />
             <span className="text-sm font-black text-white leading-tight line-clamp-2 w-full">
               {homeTeam.name}
             </span>
@@ -119,17 +108,11 @@ export const LiveScoreBanner: React.FC<LiveScoreBannerProps> = ({
 
           {/* Visitante Móvil */}
           <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-3 flex flex-col items-center text-center gap-1.5 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center overflow-hidden text-xs font-black text-sky-300 shrink-0">
-              {awayLogo ? (
-                <img
-                  src={awayLogo}
-                  alt={awayTeam.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                awayTeam.name.slice(0, 2).toUpperCase()
-              )}
-            </div>
+            <TeamLogoAvatar
+              logoUrl={awayTeam.logoUrl}
+              name={awayTeam.name}
+              className="w-10 h-10 text-xs text-sky-300"
+            />
             <span className="text-sm font-black text-white leading-tight line-clamp-2 w-full">
               {awayTeam.name}
             </span>
@@ -180,17 +163,11 @@ export const LiveScoreBanner: React.FC<LiveScoreBannerProps> = ({
         {/* Equipo Local */}
         <div className="flex flex-col items-start text-left min-w-0">
           <div className="flex items-center gap-3 min-w-0 w-full">
-            <div className="w-11 h-11 rounded-full bg-zinc-950 border border-zinc-700 flex items-center justify-center overflow-hidden text-xs font-black text-yellow-400 shrink-0">
-              {homeLogo ? (
-                <img
-                  src={homeLogo}
-                  alt={homeTeam.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                homeTeam.name.slice(0, 2).toUpperCase()
-              )}
-            </div>
+            <TeamLogoAvatar
+              logoUrl={homeTeam.logoUrl}
+              name={homeTeam.name}
+              className="w-11 h-11 text-xs bg-zinc-950"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xl lg:text-2xl font-black text-white tracking-tight truncate">
@@ -270,17 +247,11 @@ export const LiveScoreBanner: React.FC<LiveScoreBannerProps> = ({
                 </strong>
               </span>
             </div>
-            <div className="w-11 h-11 rounded-full bg-zinc-950 border border-zinc-700 flex items-center justify-center overflow-hidden text-xs font-black text-yellow-400 shrink-0">
-              {awayLogo ? (
-                <img
-                  src={awayLogo}
-                  alt={awayTeam.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                awayTeam.name.slice(0, 2).toUpperCase()
-              )}
-            </div>
+            <TeamLogoAvatar
+              logoUrl={awayTeam.logoUrl}
+              name={awayTeam.name}
+              className="w-11 h-11 text-xs bg-zinc-950"
+            />
           </div>
         </div>
       </div>

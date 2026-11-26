@@ -126,9 +126,9 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
 
   // Texto descriptivo de rotación reglamentaria
   const rotationText = isBenjamin
-    ? 'Benjamín (3 en cancha): P1 (Fondo/Saque) → P3 (Ataque Izq) → P2 (Ataque Der) → P1'
+    ? 'Benjamín (2 atrás + 1 frente a red): P1 (Saque) → P3 (Atrás Izq) → P2 (Frente a Red) → P1'
     : isMini
-      ? 'Mini Voleibol (4 en cancha): P1 (Fondo Der/Saque) → P4 (Fondo Izq) → P3 (Ataque Izq) → P2 (Ataque Der) → P1'
+      ? 'Mini Voleibol (3 atrás + 1 frente a red): P1 (Saque) → P4 (Atrás Centro) → P3 (Atrás Izq) → P2 (Frente a Red) → P1'
       : 'Estándar (6 en cancha): P1 → P6 → P5 → P4 → P3 → P2 → P1';
 
   const categoryBadge = isBenjamin
@@ -169,75 +169,87 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
             </span>
             <span className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400">
               {isBenjamin
-                ? 'Fondo (P1) | Red (P2-P3)'
+                ? 'Atrás (P1-P3) | Frente a Red (P2)'
                 : isMini
-                  ? 'Fondo (P1-P4) | Red (P2-P3)'
+                  ? 'Atrás (P1-P4-P3) | Frente a Red (P2)'
                   : 'Fondo (P1-P6-P5) | Red (P2-P3-P4)'}
             </span>
           </div>
 
           {/* VISTA SEGÚN CATEGORÍA */}
           {isBenjamin ? (
-            /* BENJAMÍN: 3 Jugadores (P1 Fondo, P3 Delantero Izq, P2 Delantero Der) */
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Fondo: P1 */}
-              <div className="space-y-2 flex flex-col justify-center">
+            /* BENJAMÍN: 2 Atrás (P3 Fondo Izq, P1 Fondo Der/Saque) + 1 Adelante Frente a la Red (P2) */
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+              {/* Atrás (2 Jugadores): P3 y P1 */}
+              <div className="space-y-2 flex flex-col justify-between">
                 <div className="text-[10px] text-center uppercase tracking-wider text-slate-400 font-semibold">
-                  Zona Fondo / Saque
+                  Zona Fondo (2 Atrás)
                 </div>
-                <div className="flex justify-center">
-                  <CourtSlot
-                    posNumber={1}
-                    player={leftLineup?.pos1}
-                    isServer={isLeftServing}
-                    teamColor={leftColor}
-                    isRotating={isLeftRotating}
-                    className="w-full max-w-xs"
-                    onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 1, leftLineup?.pos1) : undefined}
-                  />
-                </div>
-              </div>
-
-              {/* Ataque: P3 y P2 */}
-              <div className="space-y-2 border-t-2 lg:border-t-0 lg:border-r-2 border-dashed border-white/20 pt-2.5 lg:pt-0 lg:pr-2">
-                <div className="text-[10px] text-center uppercase tracking-wider text-amber-300/80 font-semibold">
-                  Zona Ataque (Red)
-                </div>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
+                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 flex-1 items-center">
                   <CourtSlot
                     posNumber={3}
                     player={leftLineup?.pos3}
                     isServer={false}
                     teamColor={leftColor}
                     isRotating={isLeftRotating}
+                    className="order-2 lg:order-1"
                     onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 3, leftLineup?.pos3) : undefined}
                   />
+                  <CourtSlot
+                    posNumber={1}
+                    player={leftLineup?.pos1}
+                    isServer={isLeftServing}
+                    teamColor={leftColor}
+                    isRotating={isLeftRotating}
+                    className="order-1 lg:order-2"
+                    onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 1, leftLineup?.pos1) : undefined}
+                  />
+                </div>
+              </div>
+
+              {/* Adelante Frente a la Red (1 Jugador): P2 */}
+              <div className="space-y-2 border-t-2 lg:border-t-0 lg:border-r-2 border-dashed border-white/20 pt-2.5 lg:pt-0 lg:pr-2 flex flex-col justify-between">
+                <div className="text-[10px] text-center uppercase tracking-wider text-amber-300/80 font-semibold">
+                  Frente a la Red (1 Adelante)
+                </div>
+                <div className="flex-1 flex items-center justify-center">
                   <CourtSlot
                     posNumber={2}
                     player={leftLineup?.pos2}
                     isServer={false}
                     teamColor={leftColor}
                     isRotating={isLeftRotating}
+                    className="w-full max-w-xs"
                     onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 2, leftLineup?.pos2) : undefined}
                   />
                 </div>
               </div>
             </div>
           ) : isMini ? (
-            /* MINI VOLEIBOL: 4 Jugadores (P4-P1 Fondo, P3-P2 Ataque) */
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Fondo: P4 (Izq), P1 (Der/Saque) */}
+            /* MINI VOLEIBOL: 3 Atrás (P3, P4, P1/Saque) + 1 Adelante Frente a la Red (P2) */
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+              {/* Atrás (3 Jugadores): P3 (Izq), P4 (Centro), P1 (Der/Saque) */}
               <div className="space-y-2">
                 <div className="text-[10px] text-center uppercase tracking-wider text-slate-400 font-semibold">
-                  Zona Fondo
+                  Zona Fondo (3 Atrás)
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
+                <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 lg:gap-2.5">
+                  <CourtSlot
+                    posNumber={3}
+                    player={leftLineup?.pos3}
+                    isServer={false}
+                    teamColor={leftColor}
+                    isRotating={isLeftRotating}
+                    className="order-3 lg:order-1"
+                    onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 3, leftLineup?.pos3) : undefined}
+                  />
                   <CourtSlot
                     posNumber={4}
                     player={leftLineup?.pos4}
                     isServer={false}
                     teamColor={leftColor}
                     isRotating={isLeftRotating}
+                    className="order-2"
                     onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 4, leftLineup?.pos4) : undefined}
                   />
                   <CourtSlot
@@ -246,31 +258,25 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
                     isServer={isLeftServing}
                     teamColor={leftColor}
                     isRotating={isLeftRotating}
+                    className="order-1 lg:order-3"
                     onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 1, leftLineup?.pos1) : undefined}
                   />
                 </div>
               </div>
 
-              {/* Ataque: P3 (Izq), P2 (Der) */}
-              <div className="space-y-2 border-t-2 lg:border-t-0 lg:border-r-2 border-dashed border-white/20 pt-2.5 lg:pt-0 lg:pr-2">
+              {/* Adelante Frente a la Red (1 Jugador): P2 */}
+              <div className="space-y-2 border-t-2 lg:border-t-0 lg:border-r-2 border-dashed border-white/20 pt-2.5 lg:pt-0 lg:pr-2 flex flex-col justify-between">
                 <div className="text-[10px] text-center uppercase tracking-wider text-amber-300/80 font-semibold">
-                  Zona Ataque (Red)
+                  Frente a la Red (1 Adelante)
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
-                  <CourtSlot
-                    posNumber={3}
-                    player={leftLineup?.pos3}
-                    isServer={false}
-                    teamColor={leftColor}
-                    isRotating={isLeftRotating}
-                    onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 3, leftLineup?.pos3) : undefined}
-                  />
+                <div className="flex-1 flex items-center justify-center">
                   <CourtSlot
                     posNumber={2}
                     player={leftLineup?.pos2}
                     isServer={false}
                     teamColor={leftColor}
                     isRotating={isLeftRotating}
+                    className="w-full max-w-xs"
                     onClick={onSlotClick ? () => onSlotClick(leftTeam.id, 2, leftLineup?.pos2) : undefined}
                   />
                 </div>
@@ -368,9 +374,9 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-1 px-1">
             <span className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 order-2 lg:order-1">
               {isBenjamin
-                ? 'Red (P2-P3) | Fondo (P1)'
+                ? 'Frente a Red (P2) | Atrás (P1-P3)'
                 : isMini
-                  ? 'Red (P2-P3) | Fondo (P1-P4)'
+                  ? 'Frente a Red (P2) | Atrás (P1-P4-P3)'
                   : 'Red (P4-P3-P2) | Fondo (P5-P6-P1)'}
             </span>
             <span className="font-extrabold text-sm md:text-base text-white order-1 lg:order-2">
@@ -380,21 +386,40 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
 
           {/* VISTA SEGÚN CATEGORÍA */}
           {isBenjamin ? (
-            /* BENJAMÍN DERECHA: P2 y P3 en Ataque, P1 en Fondo */
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Ataque: P2 y P3 */}
-              <div className="space-y-2 border-b-2 lg:border-b-0 lg:border-l-2 border-dashed border-white/20 pb-2.5 lg:pb-0 lg:pl-2">
+            /* BENJAMÍN DERECHA: 1 Adelante Frente a la Red (P2) + 2 Atrás (P1/Saque y P3) */
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+              {/* Adelante Frente a la Red (1 Jugador): P2 */}
+              <div className="space-y-2 border-b-2 lg:border-b-0 lg:border-l-2 border-dashed border-white/20 pb-2.5 lg:pb-0 lg:pl-2 flex flex-col justify-between">
                 <div className="text-[10px] text-center uppercase tracking-wider text-sky-300/80 font-semibold">
-                  Zona Ataque (Red)
+                  Frente a la Red (1 Adelante)
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
+                <div className="flex-1 flex items-center justify-center">
                   <CourtSlot
                     posNumber={2}
                     player={rightLineup?.pos2}
                     isServer={false}
                     teamColor={rightColor}
                     isRotating={isRightRotating}
+                    className="w-full max-w-xs"
                     onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 2, rightLineup?.pos2) : undefined}
+                  />
+                </div>
+              </div>
+
+              {/* Atrás (2 Jugadores): P1 (Fondo Der/Saque) y P3 (Fondo Izq) */}
+              <div className="space-y-2 flex flex-col justify-between">
+                <div className="text-[10px] text-center uppercase tracking-wider text-slate-400 font-semibold">
+                  Zona Fondo (2 Atrás)
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 flex-1 items-center">
+                  <CourtSlot
+                    posNumber={1}
+                    player={rightLineup?.pos1}
+                    isServer={isRightServing}
+                    teamColor={rightColor}
+                    isRotating={isRightRotating}
+                    className="order-2 lg:order-1"
+                    onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 1, rightLineup?.pos1) : undefined}
                   />
                   <CourtSlot
                     posNumber={3}
@@ -402,69 +427,46 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
                     isServer={false}
                     teamColor={rightColor}
                     isRotating={isRightRotating}
+                    className="order-1 lg:order-2"
                     onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 3, rightLineup?.pos3) : undefined}
-                  />
-                </div>
-              </div>
-
-              {/* Fondo: P1 */}
-              <div className="space-y-2 flex flex-col justify-center">
-                <div className="text-[10px] text-center uppercase tracking-wider text-slate-400 font-semibold">
-                  Zona Fondo / Saque
-                </div>
-                <div className="flex justify-center">
-                  <CourtSlot
-                    posNumber={1}
-                    player={rightLineup?.pos1}
-                    isServer={isRightServing}
-                    teamColor={rightColor}
-                    isRotating={isRightRotating}
-                    className="w-full max-w-xs"
-                    onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 1, rightLineup?.pos1) : undefined}
                   />
                 </div>
               </div>
             </div>
           ) : isMini ? (
-            /* MINI VOLEIBOL DERECHA: P2-P3 en Ataque, P1-P4 en Fondo */
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Ataque: P2 (Der), P3 (Izq) */}
-              <div className="space-y-2 border-b-2 lg:border-b-0 lg:border-l-2 border-dashed border-white/20 pb-2.5 lg:pb-0 lg:pl-2">
+            /* MINI VOLEIBOL DERECHA: 1 Adelante Frente a la Red (P2) + 3 Atrás (P1, P4, P3) */
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+              {/* Adelante Frente a la Red (1 Jugador): P2 */}
+              <div className="space-y-2 border-b-2 lg:border-b-0 lg:border-l-2 border-dashed border-white/20 pb-2.5 lg:pb-0 lg:pl-2 flex flex-col justify-between">
                 <div className="text-[10px] text-center uppercase tracking-wider text-sky-300/80 font-semibold">
-                  Zona Ataque (Red)
+                  Frente a la Red (1 Adelante)
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
+                <div className="flex-1 flex items-center justify-center">
                   <CourtSlot
                     posNumber={2}
                     player={rightLineup?.pos2}
                     isServer={false}
                     teamColor={rightColor}
                     isRotating={isRightRotating}
+                    className="w-full max-w-xs"
                     onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 2, rightLineup?.pos2) : undefined}
-                  />
-                  <CourtSlot
-                    posNumber={3}
-                    player={rightLineup?.pos3}
-                    isServer={false}
-                    teamColor={rightColor}
-                    isRotating={isRightRotating}
-                    onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 3, rightLineup?.pos3) : undefined}
                   />
                 </div>
               </div>
 
-              {/* Fondo: P1 (Fondo Der/Saque), P4 (Fondo Izq) */}
+              {/* Atrás (3 Jugadores): P1 (Fondo Der/Saque), P4 (Centro), P3 (Fondo Izq) */}
               <div className="space-y-2">
                 <div className="text-[10px] text-center uppercase tracking-wider text-slate-400 font-semibold">
-                  Zona Fondo
+                  Zona Fondo (3 Atrás)
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
+                <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 lg:gap-2.5">
                   <CourtSlot
                     posNumber={1}
                     player={rightLineup?.pos1}
                     isServer={isRightServing}
                     teamColor={rightColor}
                     isRotating={isRightRotating}
+                    className="order-3 lg:order-1"
                     onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 1, rightLineup?.pos1) : undefined}
                   />
                   <CourtSlot
@@ -473,7 +475,17 @@ export const VolleyballCourt: React.FC<VolleyballCourtProps> = ({
                     isServer={false}
                     teamColor={rightColor}
                     isRotating={isRightRotating}
+                    className="order-2"
                     onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 4, rightLineup?.pos4) : undefined}
+                  />
+                  <CourtSlot
+                    posNumber={3}
+                    player={rightLineup?.pos3}
+                    isServer={false}
+                    teamColor={rightColor}
+                    isRotating={isRightRotating}
+                    className="order-1 lg:order-3"
+                    onClick={onSlotClick ? () => onSlotClick(rightTeam.id, 3, rightLineup?.pos3) : undefined}
                   />
                 </div>
               </div>

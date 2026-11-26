@@ -179,10 +179,13 @@ export const AdminTournamentsPage: React.FC = () => {
     },
     onSuccess: (created) => {
       setForm(INITIAL_FORM_STATE);
-      const msg = `Torneo "${created.name}" creado correctamente.`;
+      const msg = `Torneo "${created.name}" creado en modo Borrador. Inscribe los equipos, confirma jueces/horarios de sus partidos en el Dashboard y publícalo.`;
       setFeedback(msg);
       useToastStore.getState().success(msg);
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['public-tournaments-list'],
+      });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -716,6 +719,17 @@ export const AdminTournamentsPage: React.FC = () => {
                                 : t.category === 'MINI'
                                   ? '🏐 Mini (4v4)'
                                   : '🏆 Estándar (6v6)'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                                t.isPublished === false
+                                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                  : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              }`}
+                            >
+                              {t.isPublished === false
+                                ? '📝 Borrador (Sin Publicar)'
+                                : '🌐 Publicado'}
                             </span>
                             {t.status === 'FINISHED' && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 uppercase">
