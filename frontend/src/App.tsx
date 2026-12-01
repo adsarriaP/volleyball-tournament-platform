@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppNavbar } from './shared/components/AppNavbar';
 import { GlobalFetchingBar } from './shared/components/LoadingUI';
+import { ProtectedRoute } from './shared/components/ProtectedRoute';
 import { ToastContainer } from './shared/components/ToastContainer';
 import { ActiveTournamentsPage } from './modules/tournaments/pages/ActiveTournamentsPage';
 import { TournamentDetailPage } from './modules/tournaments/pages/TournamentDetailPage';
@@ -50,24 +51,32 @@ export const App: React.FC = () => {
               />
               {/* Login para Jueces y Administrador */}
               <Route path="/login" element={<LoginPage />} />
-              {/* Consola Táctil del Juez (REFEREE) */}
+              {/* Consola Táctil del Juez (REFEREE o ADMIN autenticados) */}
               <Route
-                path="/referee/matches"
-                element={<RefereeMatchesPage />}
-              />
-              <Route
-                path="/referee/matches/:matchId/score"
-                element={<RefereeScoringPage />}
-              />
-              {/* Panel de Administración (ADMIN) */}
-              <Route path="/admin" element={<AdminDashboardPage />} />
-              <Route
-                path="/admin/tournaments"
-                element={<AdminTournamentsPage />}
-              />
-              <Route path="/admin/teams" element={<AdminTeamsPage />} />
-              <Route path="/admin/referees" element={<AdminRefereesPage />} />
-              <Route path="/admin/help" element={<AdminHelpPage />} />
+                element={<ProtectedRoute allowedRoles={['REFEREE', 'ADMIN']} />}
+              >
+                <Route
+                  path="/referee/matches"
+                  element={<RefereeMatchesPage />}
+                />
+                <Route
+                  path="/referee/matches/:matchId/score"
+                  element={<RefereeScoringPage />}
+                />
+              </Route>
+              {/* Panel de Administración (Solo ADMIN autenticado) */}
+              <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
+                <Route path="/admin" element={<AdminDashboardPage />} />
+                <Route
+                  path="/admin/tournaments"
+                  element={<AdminTournamentsPage />}
+                />
+                <Route path="/admin/teams" element={<AdminTeamsPage />} />
+                <Route path="/admin/referees" element={<AdminRefereesPage />} />
+                <Route path="/admin/help" element={<AdminHelpPage />} />
+              </Route>
+              {/* Ruta desconocida -> cartelera pública */}
+              <Route path="*" element={<Navigate to="/tournaments" replace />} />
             </Routes>
           </main>
         </div>

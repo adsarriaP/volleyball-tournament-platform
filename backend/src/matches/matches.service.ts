@@ -331,12 +331,7 @@ export class MatchesService {
   public async findMyAssignedMatches(refereeId: number, isAdmin = false) {
     return this.prisma.match.findMany({
       where: {
-        ...(isAdmin
-          ? {}
-          : {
-              refereeId,
-              tournament: { isPublished: true },
-            }),
+        ...(isAdmin ? {} : { refereeId }),
         status: {
           in: [MatchStatus.SCHEDULED, MatchStatus.IN_PROGRESS],
         },

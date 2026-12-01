@@ -39,7 +39,12 @@ export class AuthService implements OnModuleInit {
    */
   async onModuleInit(): Promise<void> {
     try {
-      const adminEmail = 'admin@voleibol.com';
+      const adminEmail = (
+        process.env.ADMIN_EMAIL ?? 'admin@voleibol.com'
+      )
+        .trim()
+        .toLowerCase();
+      const adminPassword = process.env.ADMIN_PASSWORD ?? 'admin123';
       const existing = await this.prisma.user.findUnique({
         where: { email: adminEmail },
       });
@@ -48,7 +53,7 @@ export class AuthService implements OnModuleInit {
           data: {
             name: 'Administrador General',
             email: adminEmail,
-            passwordHash: this.hashPassword('admin123'),
+            passwordHash: this.hashPassword(adminPassword),
             role: Role.ADMIN,
           },
         });
@@ -56,6 +61,22 @@ export class AuthService implements OnModuleInit {
     } catch {
       // Ignorar si la tabla aún no fue migrada en entorno de test aislado
     }
+  }
+
+  async getProfile(userId: number) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+      },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Sesión inválida o usuario inexistente.');
+    }
+    return user;
   }
 
   async login(email: string, password: string) {

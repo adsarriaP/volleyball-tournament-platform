@@ -5,7 +5,10 @@ import { ArrowLeft, CheckCircle2, Trophy, Users } from 'lucide-react';
 import { apiFetch } from '../../../shared/api/httpClient';
 import { useToastStore } from '../../../shared/store/useToastStore';
 import { LiveScoreBanner } from '../../../shared/components/LiveScoreBanner';
-import { ScoreboardSkeleton } from '../../../shared/components/LoadingUI';
+import {
+  BlockingActionOverlay,
+  ScoreboardSkeleton,
+} from '../../../shared/components/LoadingUI';
 import { useMatchLiveSocket } from '../../../shared/hooks/useMatchLiveSocket';
 import { MatchLivePayload, Player } from '../../../shared/types/volleyball.types';
 import { RefereeScoreboardControl } from '../components/RefereeScoreboardControl';
@@ -18,6 +21,7 @@ export const RefereeScoringPage: React.FC = () => {
   const [isSidesSwapped, setIsSidesSwapped] = useState(false);
   const [isLineupModalOpen, setIsLineupModalOpen] = useState(false);
   const [setNumberToStart, setSetNumberToStart] = useState(1);
+  const [setNumberInput, setSetNumberInput] = useState('1');
   const [servingTeamId, setServingTeamId] = useState<number>(0);
   const [homePositions, setHomePositions] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [awayPositions, setAwayPositions] = useState<number[]>([0, 0, 0, 0, 0, 0]);
@@ -31,6 +35,7 @@ export const RefereeScoringPage: React.FC = () => {
     currentPlayer?: Player;
   } | null>(null);
   const [directJerseyInput, setDirectJerseyInput] = useState<string>('');
+  const [positionModalError, setPositionModalError] = useState<string | null>(null);
 
   const {
     liveData,
@@ -53,6 +58,7 @@ export const RefereeScoringPage: React.FC = () => {
           ? fetchedMatch.currentSet.setNumber + 1
           : (fetchedMatch.currentSet?.setNumber ?? 1);
       setSetNumberToStart(nextSetNum);
+      setSetNumberInput(String(nextSetNum));
       setServingTeamId(
         fetchedMatch.currentSet?.servingTeamId || fetchedMatch.homeTeam.id,
       );
@@ -94,13 +100,18 @@ export const RefereeScoringPage: React.FC = () => {
       });
     },
     onSuccess: (updated) => {
-      setInitialData(updated);
+      if (updated) {
+        setInitialData(updated);
+      } else {
+        void refetch();
+      }
       setEditingPosition(null);
       setDirectJerseyInput('');
+      setPositionModalError(null);
       useToastStore.getState().success('Posición en cancha actualizada.');
-      void refetch();
     },
     onError: (err: Error) => {
+      setPositionModalError(err.message);
       setErrorBanner(err.message);
       useToastStore.getState().error(err.message);
     },
@@ -132,13 +143,18 @@ export const RefereeScoringPage: React.FC = () => {
       });
     },
     onSuccess: (updated) => {
-      setInitialData(updated);
+      if (updated) {
+        setInitialData(updated);
+      } else {
+        void refetch();
+      }
       setEditingPosition(null);
       setDirectJerseyInput('');
+      setPositionModalError(null);
       useToastStore.getState().success('Dorsal asignado en cancha.');
-      void refetch();
     },
     onError: (err: Error) => {
+      setPositionModalError(err.message);
       setErrorBanner(err.message);
       useToastStore.getState().error(err.message);
     },
@@ -170,9 +186,12 @@ export const RefereeScoringPage: React.FC = () => {
       });
     },
     onSuccess: (updated) => {
-      if (updated) setInitialData(updated);
+      if (updated) {
+        setInitialData(updated);
+      } else {
+        void refetch();
+      }
       useToastStore.getState().success('Marcador corregido correctamente.');
-      void refetch();
     },
     onError: (err: Error) => {
       setErrorBanner(err.message);
@@ -196,9 +215,12 @@ export const RefereeScoringPage: React.FC = () => {
       });
     },
     onSuccess: (updated) => {
-      if (updated) setInitialData(updated);
+      if (updated) {
+        setInitialData(updated);
+      } else {
+        void refetch();
+      }
       useToastStore.getState().success('Set finalizado correctamente.');
-      void refetch();
     },
     onError: (err: Error) => {
       setErrorBanner(err.message);
@@ -218,9 +240,12 @@ export const RefereeScoringPage: React.FC = () => {
       });
     },
     onSuccess: (updated) => {
-      if (updated) setInitialData(updated);
+      if (updated) {
+        setInitialData(updated);
+      } else {
+        void refetch();
+      }
       useToastStore.getState().success('Partido finalizado oficialmente.');
-      void refetch();
     },
     onError: (err: Error) => {
       setErrorBanner(err.message);
@@ -243,10 +268,13 @@ export const RefereeScoringPage: React.FC = () => {
       });
     },
     onSuccess: (updated) => {
-      setInitialData(updated);
+      if (updated) {
+        setInitialData(updated);
+      } else {
+        void refetch();
+      }
       setIsLineupModalOpen(false);
       useToastStore.getState().success(`Set #${setNumberToStart} iniciado.`);
-      void refetch();
     },
     onError: (err: Error) => {
       setErrorBanner(err.message);
@@ -294,6 +322,51 @@ export const RefereeScoringPage: React.FC = () => {
   const isSetCompleted =
     activeMatch.currentSet?.status === 'COMPLETED' &&
     activeMatch.status !== 'FINISHED';
+
+  const isUpdatingPosition =
+    updatePositionMutation.isPending || updatePositionByJerseyMutation.isPending;
+
+  const isAnyMutationPending =
+    scorePointMutation.isPending ||
+    adjustScoreMutation.isPending ||
+    startSetMutation.isPending ||
+    finishSetMutation.isPending ||
+    finishMatchMutation.isPending ||
+    isUpdatingPosition;
+
+  const blockingOverlay = scorePointMutation.isPending
+    ? {
+        title: 'Registrando punto en el marcador...',
+        subtitle:
+          'Actualizando puntuación y rotación en tiempo real, por favor espera...',
+      }
+    : adjustScoreMutation.isPending
+      ? {
+          title: 'Actualizando marcador en base de datos...',
+          subtitle: 'Guardando corrección oficial del marcador, por favor espera...',
+        }
+      : startSetMutation.isPending
+        ? {
+            title: `Iniciando Set ${setNumberToStart}...`,
+            subtitle: 'Preparando alineación y saque inicial en base de datos...',
+          }
+        : finishSetMutation.isPending
+          ? {
+              title: 'Finalizando set oficialmente...',
+              subtitle: 'Confirmando resultado del set en base de datos...',
+            }
+          : finishMatchMutation.isPending
+            ? {
+                title: 'Cerrando partido oficialmente...',
+                subtitle:
+                  'Actualizando acta final y tabla de posiciones en base de datos...',
+              }
+            : isUpdatingPosition
+              ? {
+                  title: 'Actualizando jugador en cancha...',
+                  subtitle: 'Guardando posición en base de datos, por favor espera...',
+                }
+              : null;
 
   const handlePositionChange = (
     side: 'home' | 'away',
@@ -356,11 +429,12 @@ export const RefereeScoringPage: React.FC = () => {
             </div>
           </div>
           <button
+            disabled={isAnyMutationPending}
             onClick={() => {
               setSetNumberToStart(activeMatch.currentSet.setNumber + 1);
               setIsLineupModalOpen(true);
             }}
-            className="px-4 py-2.5 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition"
+            className="px-4 py-2.5 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 transition"
           >
             Iniciar Set {activeMatch.currentSet.setNumber + 1}
           </button>
@@ -397,27 +471,40 @@ export const RefereeScoringPage: React.FC = () => {
       <RefereeScoreboardControl
         match={activeMatch}
         isScoring={scorePointMutation.isPending}
+        scoringTeamIdPending={
+          scorePointMutation.isPending
+            ? (scorePointMutation.variables ?? null)
+            : null
+        }
+        isAdjustingScore={adjustScoreMutation.isPending}
         isMutatingState={
           finishSetMutation.isPending ||
           finishMatchMutation.isPending ||
-          adjustScoreMutation.isPending
+          startSetMutation.isPending ||
+          isUpdatingPosition
         }
         onScorePoint={(teamId) => scorePointMutation.mutate(teamId)}
         onAdjustScore={(homeScore, awayScore, servingTeamId) =>
-          adjustScoreMutation.mutate({ homeScore, awayScore, servingTeamId })
+          adjustScoreMutation.mutateAsync({
+            homeScore,
+            awayScore,
+            servingTeamId,
+          })
         }
         onOpenLineupModal={() => {
           setSetNumberToStart(activeMatch.currentSet?.setNumber ?? 1);
           setIsLineupModalOpen(true);
         }}
         onToggleSwapSides={() => setIsSidesSwapped((prev) => !prev)}
-        onFinishSet={(winnerTeamId) => finishSetMutation.mutate(winnerTeamId)}
+        onFinishSet={(winnerTeamId) =>
+          finishSetMutation.mutateAsync(winnerTeamId)
+        }
         onStartNextSet={(nextSet) => {
           setSetNumberToStart(nextSet);
           setIsLineupModalOpen(true);
         }}
         onFinishMatch={(winnerTeamId) =>
-          finishMatchMutation.mutate(winnerTeamId)
+          finishMatchMutation.mutateAsync(winnerTeamId)
         }
       />
 
@@ -432,13 +519,28 @@ export const RefereeScoringPage: React.FC = () => {
         lastRotatedTeamId={lastRotatedTeamId}
         isSidesSwapped={isSidesSwapped}
         onSlotClick={(teamId, posNumber, currentPlayer) => {
+          if (isAnyMutationPending) return;
+          if (
+            !activeMatch.currentSet?.id ||
+            activeMatch.currentSet?.status === 'NOT_STARTED'
+          ) {
+            const nextNum = activeMatch.currentSet?.setNumber ?? 1;
+            setSetNumberToStart(nextNum);
+            setSetNumberInput(String(nextNum));
+            setIsLineupModalOpen(true);
+            useToastStore
+              .getState()
+              .info(
+                'Primero inicia el set para poder editar los dorsales en la cancha.',
+              );
+            return;
+          }
           const teamName =
             teamId === activeMatch.homeTeam.id
               ? activeMatch.homeTeam.name
               : activeMatch.awayTeam.name;
-          setDirectJerseyInput(
-            currentPlayer ? String(currentPlayer.jerseyNumber) : '',
-          );
+          setPositionModalError(null);
+          setDirectJerseyInput('');
           setEditingPosition({
             teamId,
             teamName,
@@ -483,11 +585,17 @@ export const RefereeScoringPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
-                  value={setNumberToStart}
-                  onChange={(e) =>
-                    setSetNumberToStart(Math.max(1, Number(e.target.value) || 1))
-                  }
+                  value={setNumberInput}
+                  placeholder="1"
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^0-9]/g, '');
+                    setSetNumberInput(raw);
+                    if (raw) {
+                      setSetNumberToStart(Math.max(1, Number(raw)));
+                    }
+                  }}
                   className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm font-black text-yellow-400 focus:border-yellow-400 outline-none"
                 />
               </div>
@@ -581,21 +689,41 @@ export const RefereeScoringPage: React.FC = () => {
                 <h3 className="text-base font-black text-white">
                   Ajustar Jugador en Posición P{editingPosition.posNumber}
                 </h3>
+                {editingPosition.currentPlayer && (
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Dorsal actual en P{editingPosition.posNumber}:{' '}
+                    <strong className="text-yellow-400">
+                      #{editingPosition.currentPlayer.jerseyNumber}
+                    </strong>{' '}
+                    ({editingPosition.currentPlayer.firstName})
+                  </p>
+                )}
               </div>
               <button
+                type="button"
+                disabled={isUpdatingPosition}
                 onClick={() => setEditingPosition(null)}
-                className="text-xs text-zinc-400 hover:text-white"
+                className="text-xs text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 ✕
               </button>
             </div>
 
+            {positionModalError && (
+              <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-950/60 text-rose-200 text-xs font-semibold">
+                {positionModalError}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                setPositionModalError(null);
                 const parsedJersey = Number(directJerseyInput);
                 if (!Number.isInteger(parsedJersey) || parsedJersey <= 0) {
-                  setErrorBanner('Ingresa un número de dorsal válido (mayor a 0).');
+                  setPositionModalError(
+                    'Ingresa un número de dorsal válido (mayor a 0).',
+                  );
                   return;
                 }
                 updatePositionByJerseyMutation.mutate({
@@ -614,16 +742,19 @@ export const RefereeScoringPage: React.FC = () => {
                   type="number"
                   inputMode="numeric"
                   min={1}
-                  max={99}
+                  max={999}
                   required
+                  disabled={isUpdatingPosition}
                   value={directJerseyInput}
-                  onChange={(e) => setDirectJerseyInput(e.target.value)}
+                  onChange={(e) =>
+                    setDirectJerseyInput(e.target.value.replace(/[^0-9]/g, ''))
+                  }
                   placeholder="Ej. 8"
-                  className="w-28 px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-lg font-black text-center text-white focus:border-yellow-400 outline-none"
+                  className="w-28 px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-lg font-black text-center text-white focus:border-yellow-400 outline-none disabled:opacity-50"
                 />
                 <button
                   type="submit"
-                  disabled={updatePositionByJerseyMutation.isPending}
+                  disabled={isUpdatingPosition}
                   className="flex-1 py-3 px-4 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-zinc-950 transition"
                 >
                   {updatePositionByJerseyMutation.isPending
@@ -648,6 +779,7 @@ export const RefereeScoringPage: React.FC = () => {
                   <button
                     key={p.id}
                     type="button"
+                    disabled={isUpdatingPosition}
                     onClick={() =>
                       updatePositionMutation.mutate({
                         positionNumber: editingPosition.posNumber,
@@ -655,7 +787,7 @@ export const RefereeScoringPage: React.FC = () => {
                         teamId: editingPosition.teamId,
                       })
                     }
-                    className={`w-full flex items-center justify-between p-3 rounded-xl border text-left transition ${
+                    className={`w-full flex items-center justify-between p-3 rounded-xl border text-left transition disabled:opacity-50 ${
                       isCurrent
                         ? 'border-yellow-400 bg-yellow-400/20 text-yellow-300'
                         : 'border-zinc-800 bg-zinc-950 hover:bg-zinc-800 text-white'
@@ -682,8 +814,9 @@ export const RefereeScoringPage: React.FC = () => {
             <div className="flex justify-end pt-2">
               <button
                 type="button"
+                disabled={isUpdatingPosition}
                 onClick={() => setEditingPosition(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-300"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-300 disabled:opacity-50"
               >
                 Cerrar
               </button>
@@ -691,6 +824,12 @@ export const RefereeScoringPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <BlockingActionOverlay
+        open={Boolean(blockingOverlay)}
+        title={blockingOverlay?.title ?? 'Procesando...'}
+        subtitle={blockingOverlay?.subtitle}
+      />
     </div>
   );
 };

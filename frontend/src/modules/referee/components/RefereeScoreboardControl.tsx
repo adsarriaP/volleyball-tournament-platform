@@ -5,10 +5,10 @@ import {
   CheckSquare,
   Edit3,
   Flag,
+  Loader2,
   MinusCircle,
   PlusCircle,
   Settings2,
-  Trophy,
   X,
   Zap,
 } from 'lucide-react';
@@ -17,18 +17,20 @@ import { MatchLivePayload } from '../../../shared/types/volleyball.types';
 interface RefereeScoreboardControlProps {
   match: MatchLivePayload;
   isScoring: boolean;
+  scoringTeamIdPending?: number | null;
+  isAdjustingScore?: boolean;
   isMutatingState?: boolean;
   onScorePoint: (scoringTeamId: number) => void;
   onAdjustScore: (
     homeScore: number,
     awayScore: number,
     servingTeamId?: number,
-  ) => void;
+  ) => Promise<unknown> | void;
   onOpenLineupModal: () => void;
   onToggleSwapSides: () => void;
-  onFinishSet: (winnerTeamId?: number | null) => void;
+  onFinishSet: (winnerTeamId?: number | null) => Promise<unknown> | void;
   onStartNextSet: (nextSetNumber: number) => void;
-  onFinishMatch: (winnerTeamId?: number | null) => void;
+  onFinishMatch: (winnerTeamId?: number | null) => Promise<unknown> | void;
 }
 
 export const RefereeScoreboardControl: React.FC<
@@ -36,6 +38,8 @@ export const RefereeScoreboardControl: React.FC<
 > = ({
   match,
   isScoring,
+  scoringTeamIdPending = null,
+  isAdjustingScore = false,
   isMutatingState = false,
   onScorePoint,
   onAdjustScore,
@@ -48,8 +52,8 @@ export const RefereeScoreboardControl: React.FC<
   const { homeTeam, awayTeam, currentSet, tournament, status } = match;
 
   const [isEditScoreModalOpen, setIsEditScoreModalOpen] = useState(false);
-  const [manualHomeScore, setManualHomeScore] = useState(0);
-  const [manualAwayScore, setManualAwayScore] = useState(0);
+  const [manualHomeScore, setManualHomeScore] = useState<string>('');
+  const [manualAwayScore, setManualAwayScore] = useState<string>('');
   const [manualServingTeamId, setManualServingTeamId] = useState<number | null>(
     null,
   );
@@ -92,6 +96,8 @@ export const RefereeScoreboardControl: React.FC<
   const isAwayAtSetPoint =
     awayScore >= targetPoints - 1 && awayScore - homeScore >= minDiff - 1;
 
+  const isBusy = isScoring || isAdjustingScore || isMutatingState;
+
   const hasLineupsConfigured = Boolean(
     currentSet?.homeLineup && currentSet?.awayLineup,
   );
@@ -99,24 +105,27 @@ export const RefereeScoreboardControl: React.FC<
     status !== 'FINISHED' &&
     currentSet?.status === 'IN_PROGRESS' &&
     hasLineupsConfigured &&
-    !isScoring &&
-    !isMutatingState;
+    !isBusy;
 
   const handleOpenEditScore = () => {
-    setManualHomeScore(homeScore);
-    setManualAwayScore(awayScore);
+    setManualHomeScore(String(homeScore));
+    setManualAwayScore(String(awayScore));
     setManualServingTeamId(currentSet?.servingTeamId ?? homeTeam.id);
     setIsEditScoreModalOpen(true);
   };
 
-  const handleSaveAdjustScore = (e: React.FormEvent) => {
+  const handleSaveAdjustScore = async (e: React.FormEvent) => {
     e.preventDefault();
-    onAdjustScore(
-      Math.max(0, Number(manualHomeScore) || 0),
-      Math.max(0, Number(manualAwayScore) || 0),
-      manualServingTeamId ?? undefined,
-    );
-    setIsEditScoreModalOpen(false);
+    try {
+      await onAdjustScore(
+        Math.max(0, Number(manualHomeScore || 0)),
+        Math.max(0, Number(manualAwayScore || 0)),
+        manualServingTeamId ?? undefined,
+      );
+      setIsEditScoreModalOpen(false);
+    } catch {
+      // El error se muestra en el banner/toast superior
+    }
   };
 
   const handleOpenFinishMatch = () => {
@@ -130,7 +139,7 @@ export const RefereeScoreboardControl: React.FC<
     setIsFinishMatchModalOpen(true);
   };
 
-  const handleConfirmFinishMatch = () => {
+  const handleConfirmFinishMatch = async () => {
     let chosenWinner: number | null | undefined = undefined;
     if (finishMatchWinner === 'TIE') {
       chosenWinner = null;
@@ -139,8 +148,12 @@ export const RefereeScoreboardControl: React.FC<
     } else if (finishMatchWinner === 'AWAY') {
       chosenWinner = awayTeam.id;
     }
-    onFinishMatch(chosenWinner);
-    setIsFinishMatchModalOpen(false);
+    try {
+      await onFinishMatch(chosenWinner);
+      setIsFinishMatchModalOpen(false);
+    } catch {
+      // El error se muestra en el banner/toast superior
+    }
   };
 
   const handleOpenFinishSet = () => {
@@ -154,7 +167,7 @@ export const RefereeScoreboardControl: React.FC<
     setIsFinishSetModalOpen(true);
   };
 
-  const handleConfirmFinishSet = () => {
+  const handleConfirmFinishSet = async () => {
     let chosenWinner: number | null | undefined = undefined;
     if (finishSetWinner === 'TIE') {
       chosenWinner = null;
@@ -163,8 +176,12 @@ export const RefereeScoreboardControl: React.FC<
     } else if (finishSetWinner === 'AWAY') {
       chosenWinner = awayTeam.id;
     }
-    onFinishSet(chosenWinner);
-    setIsFinishSetModalOpen(false);
+    try {
+      await onFinishSet(chosenWinner);
+      setIsFinishSetModalOpen(false);
+    } catch {
+      // El error se muestra en el banner/toast superior
+    }
   };
 
   return (
@@ -188,8 +205,9 @@ export const RefereeScoreboardControl: React.FC<
           {status !== 'FINISHED' && currentSet && (
             <button
               type="button"
+              disabled={isBusy}
               onClick={handleOpenEditScore}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-yellow-400 border border-zinc-700 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-yellow-400 border border-zinc-700 transition"
               title="Corregir manualmente el marcador del set actual"
             >
               <Edit3 className="w-4 h-4" />
@@ -199,8 +217,9 @@ export const RefereeScoreboardControl: React.FC<
 
           <button
             type="button"
+            disabled={isBusy}
             onClick={onToggleSwapSides}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 transition"
           >
             <ArrowLeftRight className="w-4 h-4" />
             <span className="hidden sm:inline">Cambiar Lado</span>
@@ -208,8 +227,9 @@ export const RefereeScoreboardControl: React.FC<
 
           <button
             type="button"
+            disabled={isBusy}
             onClick={onOpenLineupModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 transition"
           >
             <Settings2 className="w-4 h-4" />
             {hasLineupsConfigured
@@ -227,17 +247,25 @@ export const RefereeScoreboardControl: React.FC<
             type="button"
             disabled={!canScore}
             onClick={() => onScorePoint(homeTeam.id)}
-            className="flex-1 group relative flex items-center justify-between p-4 md:p-5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black shadow-lg shadow-amber-500/20 active:scale-[0.98] transition"
+            className="flex-1 group relative flex items-center justify-between p-4 md:p-5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black shadow-lg shadow-amber-500/20 active:scale-[0.98] transition"
           >
             <div className="text-left">
               <span className="block text-[11px] uppercase tracking-widest opacity-80">
-                Anotar Rally Local
+                {isScoring && scoringTeamIdPending === homeTeam.id
+                  ? 'Guardando en BD...'
+                  : 'Anotar Rally Local'}
               </span>
               <span className="text-lg md:text-xl font-black truncate max-w-[200px] block">
-                +1 PTO {homeTeam.name}
+                {isScoring && scoringTeamIdPending === homeTeam.id
+                  ? 'Registrando punto...'
+                  : `+1 PTO ${homeTeam.name}`}
               </span>
             </div>
-            <PlusCircle className="w-8 h-8 md:w-10 md:h-10 group-hover:scale-110 transition shrink-0" />
+            {isScoring && scoringTeamIdPending === homeTeam.id ? (
+              <Loader2 className="w-8 h-8 md:w-10 md:h-10 animate-spin shrink-0" />
+            ) : (
+              <PlusCircle className="w-8 h-8 md:w-10 md:h-10 group-hover:scale-110 transition shrink-0" />
+            )}
           </button>
 
           <button
@@ -246,10 +274,10 @@ export const RefereeScoreboardControl: React.FC<
               status === 'FINISHED' ||
               currentSet?.status !== 'IN_PROGRESS' ||
               homeScore <= 0 ||
-              isMutatingState
+              isBusy
             }
             onClick={() =>
-              onAdjustScore(
+              void onAdjustScore(
                 Math.max(0, homeScore - 1),
                 awayScore,
                 currentSet?.servingTeamId ?? undefined,
@@ -258,7 +286,11 @@ export const RefereeScoreboardControl: React.FC<
             title={`Restar 1 punto a ${homeTeam.name} por error`}
             className="px-3 md:px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed border border-amber-500/30 text-amber-300 font-black flex flex-col items-center justify-center gap-1 transition"
           >
-            <MinusCircle className="w-5 h-5 shrink-0" />
+            {isAdjustingScore ? (
+              <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+            ) : (
+              <MinusCircle className="w-5 h-5 shrink-0" />
+            )}
             <span className="text-[10px] uppercase font-bold tracking-wider">
               -1
             </span>
@@ -271,17 +303,25 @@ export const RefereeScoreboardControl: React.FC<
             type="button"
             disabled={!canScore}
             onClick={() => onScorePoint(awayTeam.id)}
-            className="flex-1 group relative flex items-center justify-between p-4 md:p-5 rounded-2xl bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black shadow-lg shadow-sky-500/20 active:scale-[0.98] transition"
+            className="flex-1 group relative flex items-center justify-between p-4 md:p-5 rounded-2xl bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black shadow-lg shadow-sky-500/20 active:scale-[0.98] transition"
           >
             <div className="text-left">
               <span className="block text-[11px] uppercase tracking-widest opacity-80">
-                Anotar Rally Visitante
+                {isScoring && scoringTeamIdPending === awayTeam.id
+                  ? 'Guardando en BD...'
+                  : 'Anotar Rally Visitante'}
               </span>
               <span className="text-lg md:text-xl font-black truncate max-w-[200px] block">
-                +1 PTO {awayTeam.name}
+                {isScoring && scoringTeamIdPending === awayTeam.id
+                  ? 'Registrando punto...'
+                  : `+1 PTO ${awayTeam.name}`}
               </span>
             </div>
-            <PlusCircle className="w-8 h-8 md:w-10 md:h-10 group-hover:scale-110 transition shrink-0" />
+            {isScoring && scoringTeamIdPending === awayTeam.id ? (
+              <Loader2 className="w-8 h-8 md:w-10 md:h-10 animate-spin shrink-0" />
+            ) : (
+              <PlusCircle className="w-8 h-8 md:w-10 md:h-10 group-hover:scale-110 transition shrink-0" />
+            )}
           </button>
 
           <button
@@ -290,10 +330,10 @@ export const RefereeScoreboardControl: React.FC<
               status === 'FINISHED' ||
               currentSet?.status !== 'IN_PROGRESS' ||
               awayScore <= 0 ||
-              isMutatingState
+              isBusy
             }
             onClick={() =>
-              onAdjustScore(
+              void onAdjustScore(
                 homeScore,
                 Math.max(0, awayScore - 1),
                 currentSet?.servingTeamId ?? undefined,
@@ -302,7 +342,11 @@ export const RefereeScoreboardControl: React.FC<
             title={`Restar 1 punto a ${awayTeam.name} por error`}
             className="px-3 md:px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed border border-sky-500/30 text-sky-300 font-black flex flex-col items-center justify-center gap-1 transition"
           >
-            <MinusCircle className="w-5 h-5 shrink-0" />
+            {isAdjustingScore ? (
+              <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+            ) : (
+              <MinusCircle className="w-5 h-5 shrink-0" />
+            )}
             <span className="text-[10px] uppercase font-bold tracking-wider">
               -1
             </span>
@@ -323,9 +367,7 @@ export const RefereeScoreboardControl: React.FC<
         <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
-            disabled={
-              isMutatingState || currentSet?.status !== 'IN_PROGRESS'
-            }
+            disabled={isBusy || currentSet?.status !== 'IN_PROGRESS'}
             onClick={handleOpenFinishSet}
             className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs font-black bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
           >
@@ -335,7 +377,7 @@ export const RefereeScoreboardControl: React.FC<
 
           <button
             type="button"
-            disabled={isMutatingState || currentSet?.status === 'IN_PROGRESS'}
+            disabled={isBusy || currentSet?.status === 'IN_PROGRESS'}
             onClick={() => onStartNextSet(nextSetNumber)}
             className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs font-black bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
           >
@@ -345,7 +387,7 @@ export const RefereeScoreboardControl: React.FC<
 
           <button
             type="button"
-            disabled={isMutatingState}
+            disabled={isBusy}
             onClick={handleOpenFinishMatch}
             className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs font-black bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
           >
@@ -359,7 +401,9 @@ export const RefereeScoreboardControl: React.FC<
       {isEditScoreModalOpen && currentSet && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setIsEditScoreModalOpen(false)}
+          onClick={() => {
+            if (!isBusy) setIsEditScoreModalOpen(false);
+          }}
         >
           <form
             onClick={(e) => e.stopPropagation()}
@@ -375,8 +419,9 @@ export const RefereeScoreboardControl: React.FC<
               </div>
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setIsEditScoreModalOpen(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white"
+                className="p-1 rounded-lg text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -396,10 +441,13 @@ export const RefereeScoreboardControl: React.FC<
                   type="number"
                   inputMode="numeric"
                   min={0}
-                  required
+                  disabled={isBusy}
                   value={manualHomeScore}
-                  onChange={(e) => setManualHomeScore(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-2xl font-black text-center text-white bg-zinc-950 border border-zinc-800 rounded-xl focus:border-yellow-400 outline-none"
+                  placeholder="0"
+                  onChange={(e) =>
+                    setManualHomeScore(e.target.value.replace(/[^0-9]/g, ''))
+                  }
+                  className="w-full px-3 py-2 text-2xl font-black text-center text-white bg-zinc-950 border border-zinc-800 rounded-xl focus:border-yellow-400 outline-none disabled:opacity-50"
                 />
               </div>
 
@@ -411,10 +459,13 @@ export const RefereeScoreboardControl: React.FC<
                   type="number"
                   inputMode="numeric"
                   min={0}
-                  required
+                  disabled={isBusy}
                   value={manualAwayScore}
-                  onChange={(e) => setManualAwayScore(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-2xl font-black text-center text-white bg-zinc-950 border border-zinc-800 rounded-xl focus:border-yellow-400 outline-none"
+                  placeholder="0"
+                  onChange={(e) =>
+                    setManualAwayScore(e.target.value.replace(/[^0-9]/g, ''))
+                  }
+                  className="w-full px-3 py-2 text-2xl font-black text-center text-white bg-zinc-950 border border-zinc-800 rounded-xl focus:border-yellow-400 outline-none disabled:opacity-50"
                 />
               </div>
             </div>
@@ -426,8 +477,9 @@ export const RefereeScoreboardControl: React.FC<
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={() => setManualServingTeamId(homeTeam.id)}
-                  className={`p-2.5 rounded-xl text-xs font-bold border transition ${
+                  className={`p-2.5 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
                     manualServingTeamId === homeTeam.id
                       ? 'bg-yellow-400 text-zinc-950 border-yellow-400 shadow-sm'
                       : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
@@ -437,8 +489,9 @@ export const RefereeScoreboardControl: React.FC<
                 </button>
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={() => setManualServingTeamId(awayTeam.id)}
-                  className={`p-2.5 rounded-xl text-xs font-bold border transition ${
+                  className={`p-2.5 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
                     manualServingTeamId === awayTeam.id
                       ? 'bg-yellow-400 text-zinc-950 border-yellow-400 shadow-sm'
                       : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
@@ -452,16 +505,25 @@ export const RefereeScoreboardControl: React.FC<
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setIsEditScoreModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-zinc-300 border border-zinc-800 transition"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 text-zinc-950 transition"
+                disabled={isBusy}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
               >
-                Guardar Corrección
+                {isAdjustingScore ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Guardando Corrección...
+                  </>
+                ) : (
+                  'Guardar Corrección'
+                )}
               </button>
             </div>
           </form>
@@ -472,7 +534,9 @@ export const RefereeScoreboardControl: React.FC<
       {isFinishSetModalOpen && currentSet && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setIsFinishSetModalOpen(false)}
+          onClick={() => {
+            if (!isBusy) setIsFinishSetModalOpen(false);
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -487,8 +551,9 @@ export const RefereeScoreboardControl: React.FC<
               </div>
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setIsFinishSetModalOpen(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white"
+                className="p-1 rounded-lg text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -512,6 +577,7 @@ export const RefereeScoreboardControl: React.FC<
                   <input
                     type="radio"
                     name="finishSetWinner"
+                    disabled={isBusy}
                     checked={finishSetWinner === 'HOME'}
                     onChange={() => setFinishSetWinner('HOME')}
                     className="accent-yellow-400"
@@ -524,6 +590,7 @@ export const RefereeScoreboardControl: React.FC<
                   <input
                     type="radio"
                     name="finishSetWinner"
+                    disabled={isBusy}
                     checked={finishSetWinner === 'AWAY'}
                     onChange={() => setFinishSetWinner('AWAY')}
                     className="accent-yellow-400"
@@ -536,6 +603,7 @@ export const RefereeScoreboardControl: React.FC<
                   <input
                     type="radio"
                     name="finishSetWinner"
+                    disabled={isBusy}
                     checked={finishSetWinner === 'TIE'}
                     onChange={() => setFinishSetWinner('TIE')}
                     className="accent-yellow-400"
@@ -550,18 +618,26 @@ export const RefereeScoreboardControl: React.FC<
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setIsFinishSetModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-zinc-300 border border-zinc-800 transition"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={isMutatingState}
+                disabled={isBusy}
                 onClick={handleConfirmFinishSet}
-                className="px-4 py-2 rounded-xl text-xs font-black bg-amber-400 hover:bg-amber-300 text-zinc-950 transition"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-black bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-zinc-950 transition"
               >
-                {isMutatingState ? 'Cerrando...' : 'Confirmar y Finalizar Set'}
+                {isMutatingState ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Cerrando Set...
+                  </>
+                ) : (
+                  'Confirmar y Finalizar Set'
+                )}
               </button>
             </div>
           </div>
@@ -572,7 +648,9 @@ export const RefereeScoreboardControl: React.FC<
       {isFinishMatchModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setIsFinishMatchModalOpen(false)}
+          onClick={() => {
+            if (!isBusy) setIsFinishMatchModalOpen(false);
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -587,8 +665,9 @@ export const RefereeScoreboardControl: React.FC<
               </div>
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setIsFinishMatchModalOpen(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white"
+                className="p-1 rounded-lg text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -638,6 +717,7 @@ export const RefereeScoreboardControl: React.FC<
                   <input
                     type="radio"
                     name="finishMatchWinner"
+                    disabled={isBusy}
                     checked={finishMatchWinner === 'TIE'}
                     onChange={() => setFinishMatchWinner('TIE')}
                     className="accent-yellow-400"
@@ -656,6 +736,7 @@ export const RefereeScoreboardControl: React.FC<
                   <input
                     type="radio"
                     name="finishMatchWinner"
+                    disabled={isBusy}
                     checked={finishMatchWinner === 'HOME'}
                     onChange={() => setFinishMatchWinner('HOME')}
                     className="accent-yellow-400"
@@ -669,6 +750,7 @@ export const RefereeScoreboardControl: React.FC<
                   <input
                     type="radio"
                     name="finishMatchWinner"
+                    disabled={isBusy}
                     checked={finishMatchWinner === 'AWAY'}
                     onChange={() => setFinishMatchWinner('AWAY')}
                     className="accent-yellow-400"
@@ -683,18 +765,26 @@ export const RefereeScoreboardControl: React.FC<
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setIsFinishMatchModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-zinc-300 border border-zinc-800 transition"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={isMutatingState}
+                disabled={isBusy}
                 onClick={handleConfirmFinishMatch}
-                className="px-4 py-2 rounded-xl text-xs font-black bg-rose-500 hover:bg-rose-400 text-white transition"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-black bg-rose-500 hover:bg-rose-400 disabled:opacity-60 text-white transition"
               >
-                {isMutatingState ? 'Finalizando...' : 'Terminar Partido'}
+                {isMutatingState ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Finalizando...
+                  </>
+                ) : (
+                  'Terminar Partido'
+                )}
               </button>
             </div>
           </div>

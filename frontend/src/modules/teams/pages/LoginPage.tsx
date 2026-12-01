@@ -1,18 +1,37 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { KeyRound } from 'lucide-react';
 import { apiFetch } from '../../../shared/api/httpClient';
 import { useAuthStore } from '../../../shared/store/useAuthStore';
 import { AuthUser } from '../../../shared/types/volleyball.types';
 
+function getDefaultRouteForRole(role?: AuthUser['role']): string {
+  if (role === 'ADMIN') return '/admin';
+  if (role === 'REFEREE') return '/referee/matches';
+  return '/tournaments';
+}
+
 export const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState('admin@voleibol.com');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const token = useAuthStore((s) => s.token);
+  const user = useAuthStore((s) => s.user);
   const setSession = useAuthStore((s) => s.setSession);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const fromLocation = (
+    location.state as { from?: { pathname?: string; search?: string } } | null
+  )?.from;
+
+  useEffect(() => {
+    if (token && user) {
+      navigate(getDefaultRouteForRole(user.role), { replace: true });
+    }
+  }, [token, user, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,16 +42,22 @@ export const LoginPage: React.FC = () => {
         '/auth/login',
         {
           method: 'POST',
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: email.trim(), password }),
         },
       );
       setSession(res.accessToken, res.user);
-      if (res.user.role === 'ADMIN') {
-        navigate('/admin');
-      } else if (res.user.role === 'REFEREE') {
-        navigate('/referee/matches');
+      const requestedPath = fromLocation?.pathname
+        ? `${fromLocation.pathname}${fromLocation.search ?? ''}`
+        : null;
+      if (
+        requestedPath &&
+        ((requestedPath.startsWith('/admin') && res.user.role === 'ADMIN') ||
+          (requestedPath.startsWith('/referee') &&
+            (res.user.role === 'REFEREE' || res.user.role === 'ADMIN')))
+      ) {
+        navigate(requestedPath, { replace: true });
       } else {
-        navigate('/tournaments');
+        navigate(getDefaultRouteForRole(res.user.role), { replace: true });
       }
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -75,10 +100,11 @@ export const LoginPage: React.FC = () => {
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-zinc-950/90 border border-zinc-800 text-sm text-white focus:border-yellow-400 outline-none transition"
-              placeholder="admin@voleibol.com"
+              placeholder="correo@ejemplo.com"
             />
           </div>
 
@@ -89,6 +115,7 @@ export const LoginPage: React.FC = () => {
             <input
               type="password"
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-zinc-950/90 border border-zinc-800 text-sm text-white focus:border-yellow-400 outline-none transition"
@@ -99,22 +126,11 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-xl font-black text-sm bg-yellow-400 hover:bg-yellow-300 text-zinc-950 transition shadow-lg shadow-yellow-400/25 active:scale-[0.99]"
+            className="w-full py-3.5 rounded-xl font-black text-sm bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition shadow-lg shadow-yellow-400/25 active:scale-[0.99]"
           >
             {loading ? 'Verificando credenciales...' : 'Iniciar Sesión'}
           </button>
         </form>
-
-        <div className="p-4 rounded-2xl bg-zinc-950/70 border border-zinc-800 text-xs text-zinc-400 space-y-1.5">
-          <div className="flex items-center gap-1.5 font-black text-yellow-400">
-            <ShieldCheck className="w-4 h-4" />
-            Acceso Rápido Administrador:
-          </div>
-          <div className="text-[11px] text-zinc-300">
-            Usuario: <strong className="text-white">admin@voleibol.com</strong>{' '}
-            | Clave: <strong className="text-white">admin123</strong>
-          </div>
-        </div>
       </div>
     </div>
   );

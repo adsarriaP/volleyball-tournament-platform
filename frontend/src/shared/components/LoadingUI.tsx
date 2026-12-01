@@ -29,6 +29,39 @@ export const BrandLoaderPill: React.FC<BrandLoaderPillProps> = ({ label }) => (
   </div>
 );
 
+interface BlockingActionOverlayProps {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+}
+
+export const BlockingActionOverlay: React.FC<BlockingActionOverlayProps> = ({
+  open,
+  title,
+  subtitle = 'Por favor espera, guardando en base de datos...',
+}) => {
+  if (!open) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="assertive"
+      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[90] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 cursor-wait select-none"
+    >
+      <div className="w-full max-w-xs sm:max-w-sm rounded-3xl border border-yellow-400/50 bg-zinc-950/95 px-6 py-5 shadow-2xl shadow-black/80 flex flex-col items-center text-center gap-3">
+        <div className="w-12 h-12 rounded-2xl bg-yellow-400/15 border border-yellow-400/40 flex items-center justify-center">
+          <Volleyball className="w-6 h-6 text-yellow-400 animate-spin" />
+        </div>
+        <div className="space-y-1">
+          <div className="text-sm font-black text-white">{title}</div>
+          <p className="text-xs text-zinc-300 leading-relaxed">{subtitle}</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface CardGridSkeletonProps {
   count?: number;
   columnsClass?: string;

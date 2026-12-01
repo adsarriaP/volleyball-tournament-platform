@@ -24,7 +24,13 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../../shared/api/httpClient';
 import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal';
+import { BlockingActionOverlay } from '../../../shared/components/LoadingUI';
 import { useToastStore } from '../../../shared/store/useToastStore';
+import {
+  formatMatchDateTimeLabel,
+  toIsoStringFromLocalInput,
+  toLocalDateTimeInputValue,
+} from '../../../shared/utils/dateUtils';
 import { AdminSidebarLayout } from '../components/AdminSidebarLayout';
 import {
   AuthUser,
@@ -74,11 +80,11 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [editingMatchResult, setEditingMatchResult] = useState<{
     match: MatchSummary;
-    homeSetsWon: number;
-    awaySetsWon: number;
+    homeSetsWon: string;
+    awaySetsWon: string;
     status: MatchSummary['status'];
     winnerTeamId: string;
-    sets: { setNumber: number; homeScore: number; awayScore: number }[];
+    sets: { setNumber: number; homeScore: string; awayScore: string }[];
   } | null>(null);
   const [finishingTournament, setFinishingTournament] =
     useState<TournamentWithMatches | null>(null);
@@ -124,7 +130,7 @@ export const AdminDashboardPage: React.FC = () => {
             : undefined,
           homeTeamId: Number(friendlyForm.homeTeamId),
           awayTeamId: Number(friendlyForm.awayTeamId),
-          scheduledAt: friendlyForm.scheduledAt || null,
+          scheduledAt: toIsoStringFromLocalInput(friendlyForm.scheduledAt),
           courtNumber: friendlyForm.courtNumber.trim() || null,
           courtMapUrl: friendlyForm.courtMapUrl.trim() || null,
           refereeId: friendlyForm.refereeId
@@ -263,9 +269,7 @@ export const AdminDashboardPage: React.FC = () => {
       scheduledAt:
         existing?.scheduledAt !== undefined
           ? existing.scheduledAt
-          : match.scheduledAt
-            ? match.scheduledAt.slice(0, 16)
-            : '',
+          : toLocalDateTimeInputValue(match.scheduledAt),
       courtNumber:
         existing?.courtNumber !== undefined
           ? existing.courtNumber
@@ -284,11 +288,19 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const scheduleMatchMutation = useMutation({
-    mutationFn: async (match: MatchSummary) => {
+    mutationFn: async ({
+      match,
+      refereeIdOverride,
+    }: {
+      match: MatchSummary;
+      refereeIdOverride?: string;
+    }) => {
       setErrorMsg(null);
       const edit = getMatchEditState(match);
       const homeTeamId = Number(edit.homeTeamId);
       const awayTeamId = Number(edit.awayTeamId);
+      const effectiveRefId =
+        refereeIdOverride !== undefined ? refereeIdOverride : edit.refereeId;
 
       if (!homeTeamId || !awayTeamId) {
         throw new Error('Debes seleccionar ambos equipos para el partido.');
@@ -304,29 +316,32 @@ export const AdminDashboardPage: React.FC = () => {
         body: JSON.stringify({
           homeTeamId,
           awayTeamId,
-          scheduledAt: edit.scheduledAt
-            ? new Date(edit.scheduledAt).toISOString()
-            : null,
+          scheduledAt: toIsoStringFromLocalInput(edit.scheduledAt),
           courtNumber: edit.courtNumber || null,
           courtMapUrl: edit.courtMapUrl || null,
-          refereeId: edit.refereeId ? Number(edit.refereeId) : null,
+          refereeId: effectiveRefId ? Number(effectiveRefId) : null,
         }),
       });
     },
-    onSuccess: (_data, match) => {
+    onSuccess: (_data, { match, refereeIdOverride }) => {
       setScheduleEdits((prev) => {
         const next = { ...prev };
         delete next[match.id];
         return next;
       });
       const msg =
-        'Partido actualizado (Equipos, Horario, Cancha, Mapa y Juez guardados).';
+        refereeIdOverride !== undefined
+          ? 'Juez asignado y guardado en base de datos correctamente.'
+          : 'Partido actualizado (Equipos, Horario, Cancha, Mapa y Juez guardados).';
       setFeedback(msg);
       toast.success(msg);
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
       void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-friendly-matches'] });
       void queryClient.invalidateQueries({ queryKey: ['friendly-matches'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['referee-assigned-matches'],
+      });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -343,13 +358,17 @@ export const AdminDashboardPage: React.FC = () => {
       return apiFetch(`/matches/${editingMatchResult.match.id}/result`, {
         method: 'PATCH',
         body: JSON.stringify({
-          homeSetsWon: editingMatchResult.homeSetsWon,
-          awaySetsWon: editingMatchResult.awaySetsWon,
+          homeSetsWon: Math.max(0, Number(editingMatchResult.homeSetsWon || 0)),
+          awaySetsWon: Math.max(0, Number(editingMatchResult.awaySetsWon || 0)),
           status: editingMatchResult.status,
           winnerTeamId: editingMatchResult.winnerTeamId
             ? Number(editingMatchResult.winnerTeamId)
             : null,
-          sets: editingMatchResult.sets,
+          sets: editingMatchResult.sets.map((s) => ({
+            setNumber: s.setNumber,
+            homeScore: Math.max(0, Number(s.homeScore || 0)),
+            awayScore: Math.max(0, Number(s.awayScore || 0)),
+          })),
         }),
       });
     },
@@ -359,7 +378,12 @@ export const AdminDashboardPage: React.FC = () => {
       setFeedback(msg);
       toast.success(msg);
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-friendly-matches'] });
+      void queryClient.invalidateQueries({ queryKey: ['friendly-matches'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['referee-assigned-matches'],
+      });
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
@@ -388,9 +412,7 @@ export const AdminDashboardPage: React.FC = () => {
           scheduledAt:
             current?.scheduledAt !== undefined
               ? current.scheduledAt
-              : match.scheduledAt
-                ? match.scheduledAt.slice(0, 16)
-                : '',
+              : toLocalDateTimeInputValue(match.scheduledAt),
           courtNumber:
             current?.courtNumber !== undefined
               ? current.courtNumber
@@ -411,6 +433,75 @@ export const AdminDashboardPage: React.FC = () => {
     });
   };
 
+  const handleAssignRefereeChange = (
+    match: MatchSummary,
+    newRefereeId: string,
+  ) => {
+    updateEditField(match, 'refereeId', newRefereeId);
+    const edit = getMatchEditState(match);
+    if (edit.homeTeamId && edit.awayTeamId && edit.homeTeamId !== edit.awayTeamId) {
+      scheduleMatchMutation.mutate({
+        match,
+        refereeIdOverride: newRefereeId,
+      });
+    }
+  };
+
+  const isAnyAdminMutationPending =
+    scheduleMatchMutation.isPending ||
+    updateMatchResultMutation.isPending ||
+    publishTournamentMutation.isPending ||
+    startTournamentMutation.isPending ||
+    advanceKnockoutMutation.isPending ||
+    createFriendlyMatchMutation.isPending ||
+    finishTournamentMutation.isPending;
+
+  const adminBlockingOverlay = scheduleMatchMutation.isPending
+    ? scheduleMatchMutation.variables?.refereeIdOverride !== undefined
+      ? {
+          title: 'Guardando asignación de juez en base de datos...',
+          subtitle:
+            'Por favor espera hasta que quede confirmado. Los botones permanecerán bloqueados durante el guardado.',
+        }
+      : {
+          title: 'Guardando programación del partido...',
+          subtitle:
+            'Confirmando equipos, horario, cancha y juez en base de datos...',
+        }
+    : updateMatchResultMutation.isPending
+      ? {
+          title: 'Actualizando marcador en base de datos...',
+          subtitle:
+            'Guardando corrección oficial de sets y puntos, por favor espera...',
+        }
+      : publishTournamentMutation.isPending
+        ? {
+            title: 'Publicando torneo oficialmente...',
+            subtitle:
+              'Habilitando cartelera pública y partidos asignados en base de datos...',
+          }
+        : startTournamentMutation.isPending
+          ? {
+              title: 'Generando cruces del torneo...',
+              subtitle: 'Creando calendario de partidos en base de datos...',
+            }
+          : advanceKnockoutMutation.isPending
+            ? {
+                title: 'Generando llaves de fase final...',
+                subtitle: 'Calculando clasificados y creando cruces...',
+              }
+            : createFriendlyMatchMutation.isPending
+              ? {
+                  title: 'Creando partido amistoso en base de datos...',
+                  subtitle: 'Por favor espera un momento...',
+                }
+              : finishTournamentMutation.isPending
+                ? {
+                    title: 'Finalizando torneo en base de datos...',
+                    subtitle: 'Confirmando cierre oficial del torneo...',
+                  }
+                : null;
+
   const swapMatchTeams = (match: MatchSummary) => {
     setScheduleEdits((prev) => {
       const current = prev[match.id];
@@ -424,9 +515,7 @@ export const AdminDashboardPage: React.FC = () => {
           scheduledAt:
             current?.scheduledAt !== undefined
               ? current.scheduledAt
-              : match.scheduledAt
-                ? match.scheduledAt.slice(0, 16)
-                : '',
+              : toLocalDateTimeInputValue(match.scheduledAt),
           courtNumber:
             current?.courtNumber !== undefined
               ? current.courtNumber
@@ -495,18 +584,18 @@ export const AdminDashboardPage: React.FC = () => {
   const openMatchResultEditor = (m: MatchSummary) => {
     setEditingMatchResult({
       match: m,
-      homeSetsWon: m.homeSetsWon,
-      awaySetsWon: m.awaySetsWon,
+      homeSetsWon: String(m.homeSetsWon),
+      awaySetsWon: String(m.awaySetsWon),
       status: m.status,
       winnerTeamId: m.winnerTeamId ? String(m.winnerTeamId) : '',
       sets:
         m.sets && m.sets.length > 0
           ? m.sets.map((s) => ({
               setNumber: s.setNumber,
-              homeScore: s.homeScore,
-              awayScore: s.awayScore,
+              homeScore: String(s.homeScore),
+              awayScore: String(s.awayScore),
             }))
-          : [{ setNumber: 1, homeScore: 0, awayScore: 0 }],
+          : [{ setNumber: 1, homeScore: '0', awayScore: '0' }],
     });
   };
 
@@ -712,7 +801,7 @@ export const AdminDashboardPage: React.FC = () => {
                 const hasUnsavedChanges = Boolean(scheduleEdits[m.id]);
                 const isSavingThis =
                   scheduleMatchMutation.isPending &&
-                  scheduleMatchMutation.variables?.id === m.id;
+                  scheduleMatchMutation.variables?.match.id === m.id;
 
                 return (
                   <div
@@ -844,6 +933,9 @@ export const AdminDashboardPage: React.FC = () => {
                           }
                           className="w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white focus:border-yellow-400 outline-none"
                         />
+                        <span className="block mt-1 text-[10px] text-zinc-400">
+                          Actual: {formatMatchDateTimeLabel(m.scheduledAt)}
+                        </span>
                       </div>
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
@@ -878,11 +970,12 @@ export const AdminDashboardPage: React.FC = () => {
                           Juez Asignado
                         </label>
                         <select
+                          disabled={isAnyAdminMutationPending}
                           value={refVal}
                           onChange={(e) =>
-                            updateEditField(m, 'refereeId', e.target.value)
+                            handleAssignRefereeChange(m, e.target.value)
                           }
-                          className="w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white focus:border-yellow-400 outline-none"
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white focus:border-yellow-400 outline-none disabled:opacity-50"
                         >
                           <option value="">Sin juez asignado</option>
                           {referees?.map((ref) => (
@@ -895,11 +988,24 @@ export const AdminDashboardPage: React.FC = () => {
                       <div className="flex items-end">
                         <button
                           type="button"
-                          disabled={isSavingThis || hasSameTeams}
-                          onClick={() => scheduleMatchMutation.mutate(m)}
-                          className="w-full py-2 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-zinc-950 transition"
+                          disabled={
+                            isAnyAdminMutationPending ||
+                            isSavingThis ||
+                            hasSameTeams
+                          }
+                          onClick={() =>
+                            scheduleMatchMutation.mutate({ match: m })
+                          }
+                          className="w-full py-2 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-zinc-950 inline-flex items-center justify-center gap-1.5 transition"
                         >
-                          {isSavingThis ? 'Guardando...' : 'Guardar Datos'}
+                          {isSavingThis ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Guardando...
+                            </>
+                          ) : (
+                            'Guardar Datos'
+                          )}
                         </button>
                       </div>
                     </div>
@@ -1253,7 +1359,8 @@ export const AdminDashboardPage: React.FC = () => {
 
                               const isSavingThis =
                                 scheduleMatchMutation.isPending &&
-                                scheduleMatchMutation.variables?.id === m.id;
+                                scheduleMatchMutation.variables?.match.id ===
+                                  m.id;
 
                               return (
                                 <div
@@ -1363,6 +1470,9 @@ export const AdminDashboardPage: React.FC = () => {
                                         }
                                         className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
                                       />
+                                      <span className="block mt-1 text-[10px] text-zinc-400">
+                                        Actual: {formatMatchDateTimeLabel(m.scheduledAt)}
+                                      </span>
                                     </div>
 
                                     <div>
@@ -1421,15 +1531,15 @@ export const AdminDashboardPage: React.FC = () => {
                                         Juez Asignado
                                       </label>
                                       <select
+                                        disabled={isAnyAdminMutationPending}
                                         value={refVal}
                                         onChange={(e) =>
-                                          updateEditField(
+                                          handleAssignRefereeChange(
                                             m,
-                                            'refereeId',
                                             e.target.value,
                                           )
                                         }
-                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs"
+                                        className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs disabled:opacity-50"
                                       >
                                         <option value="">-- Sin Juez --</option>
                                         {referees?.map((r) => (
@@ -1444,17 +1554,24 @@ export const AdminDashboardPage: React.FC = () => {
                                   <div className="grid grid-cols-2 gap-2 pt-1">
                                     <button
                                       type="button"
+                                      disabled={isAnyAdminMutationPending}
                                       onClick={() => openMatchResultEditor(m)}
-                                      className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
+                                      className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-200 transition"
                                     >
                                       <Edit3 className="w-3.5 h-3.5 text-yellow-400" />
                                       Marcador
                                     </button>
                                     <button
                                       type="button"
-                                      disabled={isSavingThis || hasSameTeams}
+                                      disabled={
+                                        isAnyAdminMutationPending ||
+                                        isSavingThis ||
+                                        hasSameTeams
+                                      }
                                       onClick={() =>
-                                        scheduleMatchMutation.mutate(m)
+                                        scheduleMatchMutation.mutate({
+                                          match: m,
+                                        })
                                       }
                                       className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
                                     >
@@ -1599,6 +1716,9 @@ export const AdminDashboardPage: React.FC = () => {
                                           }
                                           className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
                                         />
+                                        <span className="block mt-1 text-[10px] text-zinc-400 whitespace-nowrap">
+                                          Actual: {formatMatchDateTimeLabel(m.scheduledAt)}
+                                        </span>
                                       </td>
                                       <td className="py-2.5 px-2">
                                         <div className="flex items-center gap-1">
@@ -1648,15 +1768,15 @@ export const AdminDashboardPage: React.FC = () => {
                                       </td>
                                       <td className="py-2.5 px-2">
                                         <select
+                                          disabled={isAnyAdminMutationPending}
                                           value={refVal}
                                           onChange={(e) =>
-                                            updateEditField(
+                                            handleAssignRefereeChange(
                                               m,
-                                              'refereeId',
                                               e.target.value,
                                             )
                                           }
-                                          className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs"
+                                          className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs disabled:opacity-50"
                                         >
                                           <option value="">-- Sin Juez --</option>
                                           {referees?.map((r) => (
@@ -1670,10 +1790,11 @@ export const AdminDashboardPage: React.FC = () => {
                                         <div className="inline-flex items-center gap-1.5">
                                           <button
                                             type="button"
+                                            disabled={isAnyAdminMutationPending}
                                             onClick={() =>
                                               openMatchResultEditor(m)
                                             }
-                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-200 transition"
                                             title="Corregir Marcador / Resultado"
                                           >
                                             <Edit3 className="w-3 h-3 text-yellow-400" />
@@ -1682,19 +1803,19 @@ export const AdminDashboardPage: React.FC = () => {
                                           <button
                                             type="button"
                                             disabled={
-                                              hasSameTeams ||
-                                              (scheduleMatchMutation.isPending &&
-                                                scheduleMatchMutation.variables
-                                                  ?.id === m.id)
+                                              isAnyAdminMutationPending ||
+                                              hasSameTeams
                                             }
                                             onClick={() =>
-                                              scheduleMatchMutation.mutate(m)
+                                              scheduleMatchMutation.mutate({
+                                                match: m,
+                                              })
                                             }
                                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-black bg-yellow-400 hover:bg-yellow-300 disabled:opacity-60 text-zinc-950 transition"
                                           >
                                             {scheduleMatchMutation.isPending &&
                                             scheduleMatchMutation.variables
-                                              ?.id === m.id ? (
+                                              ?.match.id === m.id ? (
                                               <>
                                                 <Loader2 className="w-3 h-3 animate-spin" />
                                                 Guardando...
@@ -1764,8 +1885,9 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
               <button
                 type="button"
+                disabled={updateMatchResultMutation.isPending}
                 onClick={() => setEditingMatchResult(null)}
-                className="text-xs text-zinc-400 hover:text-white"
+                className="text-xs text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 ✕
               </button>
@@ -1778,13 +1900,14 @@ export const AdminDashboardPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   max={5}
                   value={editingMatchResult.homeSetsWon}
                   onChange={(e) =>
                     setEditingMatchResult({
                       ...editingMatchResult,
-                      homeSetsWon: Number(e.target.value),
+                      homeSetsWon: e.target.value.replace(/[^0-9]/g, ''),
                     })
                   }
                   className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm font-black text-center text-white"
@@ -1796,13 +1919,14 @@ export const AdminDashboardPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   max={5}
                   value={editingMatchResult.awaySetsWon}
                   onChange={(e) =>
                     setEditingMatchResult({
                       ...editingMatchResult,
-                      awaySetsWon: Number(e.target.value),
+                      awaySetsWon: e.target.value.replace(/[^0-9]/g, ''),
                     })
                   }
                   className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm font-black text-center text-white"
@@ -1870,8 +1994,8 @@ export const AdminDashboardPage: React.FC = () => {
                         ...editingMatchResult.sets,
                         {
                           setNumber: editingMatchResult.sets.length + 1,
-                          homeScore: 0,
-                          awayScore: 0,
+                          homeScore: '',
+                          awayScore: '',
                         },
                       ],
                     })
@@ -1893,13 +2017,14 @@ export const AdminDashboardPage: React.FC = () => {
                     </span>
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={0}
                       value={s.homeScore}
                       onChange={(e) => {
                         const updatedSets = [...editingMatchResult.sets];
                         updatedSets[idx] = {
                           ...s,
-                          homeScore: Number(e.target.value),
+                          homeScore: e.target.value.replace(/[^0-9]/g, ''),
                         };
                         setEditingMatchResult({
                           ...editingMatchResult,
@@ -1911,13 +2036,14 @@ export const AdminDashboardPage: React.FC = () => {
                     <span className="text-xs text-zinc-500">-</span>
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={0}
                       value={s.awayScore}
                       onChange={(e) => {
                         const updatedSets = [...editingMatchResult.sets];
                         updatedSets[idx] = {
                           ...s,
-                          awayScore: Number(e.target.value),
+                          awayScore: e.target.value.replace(/[^0-9]/g, ''),
                         };
                         setEditingMatchResult({
                           ...editingMatchResult,
@@ -1934,8 +2060,9 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={updateMatchResultMutation.isPending}
                 onClick={() => setEditingMatchResult(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-300"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-300 disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -1947,7 +2074,7 @@ export const AdminDashboardPage: React.FC = () => {
                 {updateMatchResultMutation.isPending ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Guardando...
+                    Actualizando Marcador...
                   </>
                 ) : (
                   'Guardar Resultado'
@@ -1962,7 +2089,11 @@ export const AdminDashboardPage: React.FC = () => {
       {isFriendlyModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setIsFriendlyModalOpen(false)}
+          onClick={() => {
+            if (!createFriendlyMatchMutation.isPending) {
+              setIsFriendlyModalOpen(false);
+            }
+          }}
         >
           <form
             onClick={(e) => e.stopPropagation()}
@@ -2163,8 +2294,9 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
               <button
                 type="button"
+                disabled={createFriendlyMatchMutation.isPending}
                 onClick={() => setIsFriendlyModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-zinc-300 border border-zinc-800 transition"
               >
                 Cancelar
               </button>
@@ -2186,6 +2318,12 @@ export const AdminDashboardPage: React.FC = () => {
           </form>
         </div>
       )}
+
+      <BlockingActionOverlay
+        open={Boolean(adminBlockingOverlay)}
+        title={adminBlockingOverlay?.title ?? 'Procesando...'}
+        subtitle={adminBlockingOverlay?.subtitle}
+      />
 
       </div>
     </AdminSidebarLayout>

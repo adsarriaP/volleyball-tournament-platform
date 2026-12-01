@@ -272,12 +272,20 @@ export class LiveScoringService {
     currentUser: AuthenticatedUser,
   ): Promise<MatchScoreUpdatedPayload & { liveState?: unknown }> {
     const updatedState = await this.prisma.$transaction(async (tx) => {
-      const match = await tx.match.findUnique({
-        where: { id: dto.matchId },
-        include: {
-          tournament: true,
-        },
-      });
+      const [match, currentSet] = await Promise.all([
+        tx.match.findUnique({
+          where: { id: dto.matchId },
+          include: {
+            tournament: true,
+          },
+        }),
+        tx.matchSet.findUnique({
+          where: { id: dto.setId },
+          include: {
+            lineups: true,
+          },
+        }),
+      ]);
 
       if (!match) {
         throw new NotFoundException(`El partido #${dto.matchId} no existe.`);
@@ -310,13 +318,6 @@ export class LiveScoringService {
           'El equipo anotador no pertenece a este partido.',
         );
       }
-
-      const currentSet = await tx.matchSet.findUnique({
-        where: { id: dto.setId },
-        include: {
-          lineups: true,
-        },
-      });
 
       if (!currentSet || currentSet.matchId !== match.id) {
         throw new NotFoundException(
@@ -505,19 +506,40 @@ export class LiveScoringService {
       );
     }
 
+    if (dto.positionNumber < 1 || dto.positionNumber > 6) {
+      throw new BadRequestException(
+        'La posición en cancha debe estar entre P1 y P6.',
+      );
+    }
+
     const posField = `pos${dto.positionNumber}PlayerId`;
 
-    await this.prisma.setLineup.update({
+    const existingLineup = await this.prisma.setLineup.findUnique({
       where: {
         setId_teamId: {
           setId: dto.setId,
           teamId: dto.teamId,
         },
       },
-      data: {
-        [posField]: dto.playerId,
-      },
     });
+
+    if (existingLineup) {
+      await this.prisma.setLineup.update({
+        where: { id: existingLineup.id },
+        data: { [posField]: dto.playerId },
+      });
+    } else {
+      await this.prisma.setLineup.create({
+        data: {
+          setId: dto.setId,
+          teamId: dto.teamId,
+          pos1PlayerId: dto.playerId,
+          pos2PlayerId: dto.playerId,
+          pos3PlayerId: dto.playerId,
+          [posField]: dto.playerId,
+        },
+      });
+    }
 
     const liveState = await this.matchesService.getMatchLivePayload(dto.matchId);
 

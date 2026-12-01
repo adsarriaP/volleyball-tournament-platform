@@ -11,7 +11,10 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../../shared/api/httpClient';
 import { ConfirmDeleteModal } from '../../../shared/components/ConfirmDeleteModal';
-import { ListRowsSkeleton } from '../../../shared/components/LoadingUI';
+import {
+  BlockingActionOverlay,
+  ListRowsSkeleton,
+} from '../../../shared/components/LoadingUI';
 import { useToastStore } from '../../../shared/store/useToastStore';
 import { AuthUser } from '../../../shared/types/volleyball.types';
 import { AdminSidebarLayout } from '../components/AdminSidebarLayout';
@@ -344,8 +347,9 @@ export const AdminRefereesPage: React.FC = () => {
               <h3 className="text-base font-black text-white">Editar Juez</h3>
               <button
                 type="button"
+                disabled={updateRefereeMutation.isPending}
                 onClick={() => setEditingReferee(null)}
-                className="text-xs text-zinc-400 hover:text-white"
+                className="text-xs text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 ✕
               </button>
@@ -359,6 +363,7 @@ export const AdminRefereesPage: React.FC = () => {
                 <input
                   type="text"
                   required
+                  disabled={updateRefereeMutation.isPending}
                   value={editingReferee.name}
                   onChange={(e) =>
                     setEditingReferee({
@@ -366,7 +371,7 @@ export const AdminRefereesPage: React.FC = () => {
                       name: e.target.value,
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white disabled:opacity-50"
                 />
               </div>
               <div>
@@ -376,6 +381,7 @@ export const AdminRefereesPage: React.FC = () => {
                 <input
                   type="email"
                   required
+                  disabled={updateRefereeMutation.isPending}
                   value={editingReferee.email}
                   onChange={(e) =>
                     setEditingReferee({
@@ -383,7 +389,7 @@ export const AdminRefereesPage: React.FC = () => {
                       email: e.target.value,
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white disabled:opacity-50"
                 />
               </div>
               <div>
@@ -393,6 +399,7 @@ export const AdminRefereesPage: React.FC = () => {
                 <input
                   type="password"
                   minLength={4}
+                  disabled={updateRefereeMutation.isPending}
                   value={editingReferee.password}
                   onChange={(e) =>
                     setEditingReferee({
@@ -401,7 +408,7 @@ export const AdminRefereesPage: React.FC = () => {
                     })
                   }
                   placeholder="Opcional"
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white disabled:opacity-50"
                 />
               </div>
             </div>
@@ -409,8 +416,9 @@ export const AdminRefereesPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={updateRefereeMutation.isPending}
                 onClick={() => setEditingReferee(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-300"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-300 disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -444,6 +452,22 @@ export const AdminRefereesPage: React.FC = () => {
             deleteRefereeMutation.mutate(refereeToDelete.id);
           }
         }}
+      />
+
+      <BlockingActionOverlay
+        open={
+          createRefereeMutation.isPending ||
+          updateRefereeMutation.isPending ||
+          deleteRefereeMutation.isPending
+        }
+        title={
+          createRefereeMutation.isPending
+            ? 'Creando cuenta de juez en base de datos...'
+            : updateRefereeMutation.isPending
+              ? 'Actualizando datos del juez en base de datos...'
+              : 'Eliminando juez en base de datos...'
+        }
+        subtitle="Por favor espera hasta que el cambio quede confirmado..."
       />
     </AdminSidebarLayout>
   );

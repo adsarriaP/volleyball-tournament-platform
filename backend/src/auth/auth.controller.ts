@@ -18,6 +18,10 @@ import {
   MinLength,
 } from 'class-validator';
 import { AuthService } from './auth.service';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from './decorators/current-user.decorator';
 import { Roles } from './decorators/roles.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
@@ -65,6 +69,12 @@ export class AuthController {
   @Post('login')
   async login(@Body() dto: LoginRequestDto) {
     return this.authService.login(dto.email, dto.password);
+  }
+
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  async getMe(@CurrentUser() currentUser: AuthenticatedUser) {
+    return this.authService.getProfile(currentUser.id);
   }
 
   @Post('referees')

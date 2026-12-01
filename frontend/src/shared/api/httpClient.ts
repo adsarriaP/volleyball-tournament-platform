@@ -119,6 +119,10 @@ export async function apiFetch<T>(
   });
 
   if (!response.ok) {
+    if (response.status === 401 && token && !endpoint.startsWith('/auth/login')) {
+      useAuthStore.getState().logout();
+    }
+
     let errorMessage = `Error HTTP ${response.status}`;
     try {
       const errBody = await response.json();
