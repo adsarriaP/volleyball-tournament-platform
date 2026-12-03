@@ -22,6 +22,7 @@ export interface ScheduleMatchInput {
 
 export interface CreateFriendlyMatchInput {
   tournamentId?: number;
+  phaseId?: number;
   homeTeamId: number;
   awayTeamId: number;
   scheduledAt?: string | null;
@@ -97,10 +98,24 @@ export class MatchesService {
         });
       }
 
-      let phase = await tx.tournamentPhase.findFirst({
-        where: { tournamentId: tournament.id },
-        orderBy: { phaseOrder: 'asc' },
-      });
+      let phase =
+        input.phaseId && input.tournamentId
+          ? await tx.tournamentPhase.findFirst({
+              where: {
+                id: input.phaseId,
+                tournamentId: tournament.id,
+              },
+            })
+          : await tx.tournamentPhase.findFirst({
+              where: { tournamentId: tournament.id },
+              orderBy: { phaseOrder: 'asc' },
+            });
+
+      if (input.phaseId && !phase) {
+        throw new NotFoundException(
+          `La fase #${input.phaseId} no existe en el torneo #${tournament.id}.`,
+        );
+      }
 
       if (!phase) {
         phase = await tx.tournamentPhase.create({
@@ -135,6 +150,29 @@ export class MatchesService {
           },
         },
       });
+    });
+  }
+
+  /**
+   * Permite al Administrador eliminar un partido (junto con sus sets y alineaciones en cascada).
+   */
+  public async deleteMatch(matchId: number) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.match.findUnique({
+        where: { id: matchId },
+        select: { id: true, tournamentId: true },
+      });
+
+      if (!existing) {
+        throw new NotFoundException(`El partido #${matchId} no existe.`);
+      }
+
+      await tx.match.delete({ where: { id: matchId } });
+
+      return {
+        deletedMatchId: existing.id,
+        tournamentId: existing.tournamentId,
+      };
     });
   }
 

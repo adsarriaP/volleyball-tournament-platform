@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -80,6 +81,11 @@ export class CreateFriendlyMatchDto {
   @Type(() => Number)
   @IsInt()
   tournamentId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  phaseId?: number;
 
   @Type(() => Number)
   @IsInt()
@@ -200,5 +206,12 @@ export class MatchesController {
     @Body() dto: UpdateMatchResultDto,
   ) {
     return this.matchesService.updateMatchResult(id, dto);
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async deleteMatch(@Param('id', ParseIntPipe) id: number) {
+    return this.matchesService.deleteMatch(id);
   }
 }

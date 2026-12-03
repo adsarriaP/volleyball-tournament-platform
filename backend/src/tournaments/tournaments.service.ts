@@ -652,20 +652,6 @@ export class TournamentsService {
             }
           }
         }
-
-        // Si son 2 grupos (ej. 2 grupos de 10 equipos donde cada uno tiene 9 partidos intragrupo):
-        // Se añade 1 partido intergrupal cruzado (A[k] vs B[k]) para garantizar EXACTAMENTE 10 partidos por equipo.
-        if (groupsCount === 2 && groupBuckets[0].length === groupBuckets[1].length) {
-          const bucketA = groupBuckets[0];
-          const bucketB = groupBuckets[1];
-          for (let k = 0; k < bucketA.length; k++) {
-            rawPairings.push({
-              phaseId: phase.id,
-              homeTeamId: bucketA[k].id,
-              awayTeamId: bucketB[k].id,
-            });
-          }
-        }
       }
 
       if (rawPairings.length === 0) {

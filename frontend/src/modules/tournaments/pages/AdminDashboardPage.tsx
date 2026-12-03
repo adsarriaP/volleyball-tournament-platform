@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   ShieldAlert,
+  Trash2,
   Trophy,
   UserPlus,
   Users,
@@ -88,9 +89,11 @@ export const AdminDashboardPage: React.FC = () => {
   } | null>(null);
   const [finishingTournament, setFinishingTournament] =
     useState<TournamentWithMatches | null>(null);
+  const [matchToDelete, setMatchToDelete] = useState<MatchSummary | null>(null);
   const [isFriendlyModalOpen, setIsFriendlyModalOpen] = useState(false);
   const [friendlyForm, setFriendlyForm] = useState({
     tournamentId: '',
+    phaseId: '',
     homeTeamId: '',
     awayTeamId: '',
     scheduledAt: '',
@@ -128,6 +131,9 @@ export const AdminDashboardPage: React.FC = () => {
           tournamentId: friendlyForm.tournamentId
             ? Number(friendlyForm.tournamentId)
             : undefined,
+          phaseId: friendlyForm.phaseId
+            ? Number(friendlyForm.phaseId)
+            : undefined,
           homeTeamId: Number(friendlyForm.homeTeamId),
           awayTeamId: Number(friendlyForm.awayTeamId),
           scheduledAt: toIsoStringFromLocalInput(friendlyForm.scheduledAt),
@@ -140,12 +146,15 @@ export const AdminDashboardPage: React.FC = () => {
       });
     },
     onSuccess: (created) => {
-      const msg = 'Partido amistoso / de fogueo registrado correctamente.';
+      const msg = friendlyForm.tournamentId
+        ? 'Partido agregado al torneo correctamente.'
+        : 'Partido amistoso / de fogueo registrado correctamente.';
       setFeedback(msg);
       toast.success(msg);
       setIsFriendlyModalOpen(false);
       setFriendlyForm({
         tournamentId: '',
+        phaseId: '',
         homeTeamId: '',
         awayTeamId: '',
         scheduledAt: '',
@@ -160,9 +169,38 @@ export const AdminDashboardPage: React.FC = () => {
         }));
       }
       void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-friendly-matches'] });
+      void queryClient.invalidateQueries({ queryKey: ['referee-assigned-matches'] });
     },
     onError: (err: Error) => {
+      setErrorMsg(err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const deleteMatchMutation = useMutation({
+    mutationFn: (matchId: number) => {
+      setErrorMsg(null);
+      return apiFetch<{ deletedMatchId: number }>(`/matches/${matchId}`, {
+        method: 'DELETE',
+      });
+    },
+    onSuccess: () => {
+      setMatchToDelete(null);
+      const msg = 'Partido eliminado correctamente.';
+      setFeedback(msg);
+      toast.success(msg);
+      void queryClient.invalidateQueries({ queryKey: ['tournaments-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['tournament-detail'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-friendly-matches'] });
+      void queryClient.invalidateQueries({ queryKey: ['friendly-matches'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['referee-assigned-matches'],
+      });
+    },
+    onError: (err: Error) => {
+      setMatchToDelete(null);
       setErrorMsg(err.message);
       toast.error(err.message);
     },
@@ -454,6 +492,7 @@ export const AdminDashboardPage: React.FC = () => {
     startTournamentMutation.isPending ||
     advanceKnockoutMutation.isPending ||
     createFriendlyMatchMutation.isPending ||
+    deleteMatchMutation.isPending ||
     finishTournamentMutation.isPending;
 
   const adminBlockingOverlay = scheduleMatchMutation.isPending
@@ -492,15 +531,20 @@ export const AdminDashboardPage: React.FC = () => {
               }
             : createFriendlyMatchMutation.isPending
               ? {
-                  title: 'Creando partido amistoso en base de datos...',
+                  title: 'Creando partido en base de datos...',
                   subtitle: 'Por favor espera un momento...',
                 }
-              : finishTournamentMutation.isPending
+              : deleteMatchMutation.isPending
                 ? {
-                    title: 'Finalizando torneo en base de datos...',
-                    subtitle: 'Confirmando cierre oficial del torneo...',
+                    title: 'Eliminando partido de base de datos...',
+                    subtitle: 'Por favor espera un momento...',
                   }
-                : null;
+                : finishTournamentMutation.isPending
+                  ? {
+                      title: 'Finalizando torneo en base de datos...',
+                      subtitle: 'Confirmando cierre oficial del torneo...',
+                    }
+                  : null;
 
   const swapMatchTeams = (match: MatchSummary) => {
     setScheduleEdits((prev) => {
@@ -864,6 +908,15 @@ export const AdminDashboardPage: React.FC = () => {
                           <ExternalLink className="w-3.5 h-3.5" />
                           En Vivo
                         </Link>
+                        <button
+                          type="button"
+                          disabled={isAnyAdminMutationPending}
+                          onClick={() => setMatchToDelete(m)}
+                          title="Eliminar partido"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/30 disabled:opacity-50 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
@@ -1193,6 +1246,36 @@ export const AdminDashboardPage: React.FC = () => {
                         )}
                       </button>
                     </>
+                  )}
+                  {tournament.status !== 'FINISHED' && (
+                    <button
+                      type="button"
+                      disabled={isAnyAdminMutationPending}
+                      onClick={() => {
+                        const defaultPhaseId =
+                          tournament.phases && tournament.phases.length > 0
+                            ? String(
+                                tournament.phases[tournament.phases.length - 1]
+                                  .id,
+                              )
+                            : '';
+                        setFriendlyForm({
+                          tournamentId: String(tournament.id),
+                          phaseId: defaultPhaseId,
+                          homeTeamId: '',
+                          awayTeamId: '',
+                          scheduledAt: '',
+                          courtNumber: '',
+                          courtMapUrl: '',
+                          refereeId: '',
+                        });
+                        setIsFriendlyModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-black bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 disabled:opacity-50 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Agregar Partido
+                    </button>
                   )}
                   {tournament.status !== 'FINISHED' && (
                     <button
@@ -1551,7 +1634,7 @@ export const AdminDashboardPage: React.FC = () => {
                                     </div>
                                   </div>
 
-                                  <div className="grid grid-cols-2 gap-2 pt-1">
+                                  <div className="grid grid-cols-3 gap-2 pt-1">
                                     <button
                                       type="button"
                                       disabled={isAnyAdminMutationPending}
@@ -1583,6 +1666,15 @@ export const AdminDashboardPage: React.FC = () => {
                                       ) : (
                                         'Guardar'
                                       )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isAnyAdminMutationPending}
+                                      onClick={() => setMatchToDelete(m)}
+                                      className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/30 disabled:opacity-50 transition"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      Eliminar
                                     </button>
                                   </div>
                                 </div>
@@ -1823,6 +1915,15 @@ export const AdminDashboardPage: React.FC = () => {
                                             ) : (
                                               'Guardar'
                                             )}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isAnyAdminMutationPending}
+                                            onClick={() => setMatchToDelete(m)}
+                                            title="Eliminar partido"
+                                            className="inline-flex items-center justify-center p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/30 disabled:opacity-50 transition"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
                                           </button>
                                         </div>
                                       </td>
@@ -2137,12 +2238,21 @@ export const AdminDashboardPage: React.FC = () => {
                 </label>
                 <select
                   value={friendlyForm.tournamentId}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextTId = e.target.value;
+                    const selectedT = tournaments?.find(
+                      (t) => String(t.id) === nextTId,
+                    );
+                    const defaultPhaseId =
+                      selectedT?.phases && selectedT.phases.length > 0
+                        ? String(selectedT.phases[selectedT.phases.length - 1].id)
+                        : '';
                     setFriendlyForm((p) => ({
                       ...p,
-                      tournamentId: e.target.value,
-                    }))
-                  }
+                      tournamentId: nextTId,
+                      phaseId: defaultPhaseId,
+                    }));
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white focus:border-yellow-400 outline-none"
                 >
                   <option value="">
@@ -2157,6 +2267,38 @@ export const AdminDashboardPage: React.FC = () => {
                     ))}
                 </select>
               </div>
+
+              {(() => {
+                const selectedT = tournaments?.find(
+                  (t) => String(t.id) === friendlyForm.tournamentId,
+                );
+                if (!selectedT?.phases || selectedT.phases.length === 0) {
+                  return null;
+                }
+                return (
+                  <div>
+                    <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-400 mb-1">
+                      Fase del Torneo
+                    </label>
+                    <select
+                      value={friendlyForm.phaseId}
+                      onChange={(e) =>
+                        setFriendlyForm((p) => ({
+                          ...p,
+                          phaseId: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white focus:border-yellow-400 outline-none"
+                    >
+                      {selectedT.phases.map((ph) => (
+                        <option key={ph.id} value={ph.id}>
+                          {ph.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2318,6 +2460,23 @@ export const AdminDashboardPage: React.FC = () => {
           </form>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(matchToDelete)}
+        title="Eliminar Partido"
+        description={
+          matchToDelete
+            ? `¿Estás seguro de eliminar el partido #${matchToDelete.id} (${matchToDelete.homeTeam.name} vs ${matchToDelete.awayTeam.name})? Se borrarán también sus sets y marcadores registrados.`
+            : ''
+        }
+        isLoading={deleteMatchMutation.isPending}
+        onCancel={() => setMatchToDelete(null)}
+        onConfirm={() => {
+          if (matchToDelete) {
+            deleteMatchMutation.mutate(matchToDelete.id);
+          }
+        }}
+      />
 
       <BlockingActionOverlay
         open={Boolean(adminBlockingOverlay)}
